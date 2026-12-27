@@ -6,7 +6,7 @@ export const TOOLSETS={
   messages:['edit_message','delete_message','delete_message_for_me','forward_message','message_info','star_message','pin_message','list_starred','list_links','export_chat','clear_chat','send_event','send_contact','create_poll','get_poll_results','set_presence','subscribe_presence','list_drafts','delete_draft','cancel_scheduled'],
   media:['media_capabilities','analyze_media','get_media_analysis','cancel_media_analysis','delete_cached_media','create_media_upload','upload_media_chunk','read_media_chunk'],
   voice:['list_voices','voice_settings','list_calls','decline_call'],
-  groups:['create_group','add_to_group','get_group','update_group','set_chat_settings','set_disappearing_messages','set_chat_theme'],
+  groups:['create_group','add_to_group','get_group','update_group','set_chat_settings','set_disappearing_messages','set_chat_theme','saved_themes'],
   contacts:['edit_contact','delete_contact','block_contact'],
   business:['choose_option','labels'],
   inbox:['suggest_reply_from_history','follow_up','draft_updates','task_row_from_message','activity_alerts'],

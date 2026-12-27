@@ -436,37 +436,60 @@ const THEME_COLORS={'Default':['#dfebd0','#f8faf8'],'WhatsApp-Green':['#1fa855',
   'Charcoal-Green':['#3d4f49','#ebefed'],'Persian-Plum':['#6d2432','#f6e9eb'],'Dune-Mono':['#3a3632','#f0ece7'],'Default-Blue':['#1f74d1','#e8f1fb'],'Default-Mono':['#2b2f31','#eeefef'],'Sky-Blue':['#2f8fc9','#e7f4fb'],'Brown':['#7a5240','#f4ece8'],'Cream':['#efe3c4','#fbf8f0'],'Emerald':['#14805a','#e6f5ee'],
   'Lemon':['#f3e27a','#fdfaea'],'Lime':['#c3e36a','#f6fbe8'],'Pink':['#d8508c','#fcebf2'],'Red':['#c93a3a','#fbeaea'],'Sunrise-Orange':['#e88a2e','#fdf1e5'],'Warm-Yellow':['#f1c84c','#fdf7e5']};
 const themeInk=hex=>{const [r,g,b]=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));return r*.299+g*.587+b*.114>150?'#192c29':'#fff';};
-function themeOn(element,color){
-  const known=color!=='Default'&&THEME_COLORS[String(color||'').replace(/@.*$/,'')];
-  for(const [key,value] of [['--bubble',known?.[0]],['--bubble-ink',known&&themeInk(known[0])],['--chat-paper',known?.[1]]])value?element.style.setProperty(key,value):element.style.removeProperty(key);
-  element.classList.toggle('themed',Boolean(known));
+const themeKey=text=>String(text||'').toLowerCase().replace(/@.*$/,'').replace(/[^a-z0-9]+/g,' ').trim(),themeColor=text=>Object.keys(THEME_COLORS).find(k=>themeKey(k)===themeKey(text));
+function themeOn(element,theme){
+  const id=themeColor(theme?.color),known=id&&id!=='Default'?THEME_COLORS[id]:null,back=/^#[0-9a-f]{6}$/i.test(theme?.background?.light||'')?theme.background.light:null,paper=back||known?.[1];
+  for(const [key,value] of [['--bubble',known?.[0]],['--bubble-ink',known&&themeInk(known[0])],['--chat-paper',paper]])value?element.style.setProperty(key,value):element.style.removeProperty(key);
+  element.classList.toggle('themed',Boolean(paper));element.classList.toggle('dark-paper',Boolean(back)&&themeInk(back)==='#fff');
 }
-function paintTheme(){themeOn($('#messages'),chats.find(c=>c.id===selected)?.theme?.color);}
+function paintTheme(){themeOn($('#messages'),chats.find(c=>c.id===selected)?.theme);}
 async function openTheme(){
   if(!selected)return;
-  const chat=selected,options=await tool('set_chat_theme',{chat});if(selected!==chat)return;
-  const current=options.current&&!options.current.reset?options.current:{},key=text=>String(text||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+  const chat=selected,choices=await tool('set_chat_theme',{chat});if(selected!==chat)return;
+  const wallpaper=$('#theme-wallpaper'),custom=$('#theme-custom'),pattern=$('#theme-pattern'),group=(title,options)=>{const g=document.createElement('optgroup');g.label=title;g.append(...options);return g;};
   $('#theme-note').textContent='Everyone in “'+name(chat)+'” sees the new theme, and WhatsApp tells them it changed. Older versions of WhatsApp may not show it.';
-  $('#theme-error').textContent='';
-  $('#theme-colors').replaceChildren(...options.colors.map(text=>{
-    const id=Object.keys(THEME_COLORS).find(k=>key(k)===key(text)),wrap=document.createElement('label'),input=document.createElement('input'),dot=document.createElement('span');
-    input.type='radio';input.name='theme-color';input.value=text;input.setAttribute('aria-label',text);input.checked=key(text)===key(current.color||'Default');
-    wrap.title=text;dot.style.background=THEME_COLORS[id]?.[0]||'#ccc';wrap.append(input,dot);return wrap;
+  $('#theme-error').textContent='';$('#theme-name').value='';
+  $('#theme-colors').replaceChildren(...choices.colors.map(text=>{
+    const wrap=document.createElement('label'),input=document.createElement('input'),dot=document.createElement('span');
+    input.type='radio';input.name='theme-color';input.value=text;input.setAttribute('aria-label',text);
+    wrap.title=text;dot.style.background=THEME_COLORS[themeColor(text)]?.[0]||'#ccc';wrap.append(input,dot);return wrap;
   }));
-  $('#theme-picture').replaceChildren(new Option('Plain',''),...options.pictures.map(text=>new Option(text,text)));
-  $('#theme-picture').value=options.pictures.find(text=>key(text)===key(current.picture))||'';
-  const chosen=()=>$('#theme-colors input:checked')?.value||'Default',preview=()=>themeOn($('#theme-preview'),Object.keys(THEME_COLORS).find(k=>key(k)===key(chosen())));
-  $('#theme-colors').onchange=preview;preview();
-  const send=async args=>{
-    const buttons=[$('#theme-send'),$('#theme-reset')];buttons.forEach(b=>{b.disabled=true;});
-    try{await tool('set_chat_theme',{chat,...args});$('#theme-dialog').close();toast(args.reset?'Theme reset for everyone':'Theme changed for everyone');await refreshChats();}
-    catch(error){$('#theme-error').textContent=error.message;}
-    finally{buttons.forEach(b=>{b.disabled=false;});}
+  wallpaper.replaceChildren(new Option('Plain','plain'),new Option('My own color…','custom'),group('Colors',Object.keys(choices.backgrounds).map(n=>new Option(n,'color:'+n))),group('WhatsApp pictures',choices.pictures.map(n=>new Option(n,'picture:'+n))));
+  // What the controls say now, as tool arguments and as a theme to preview.
+  const chosen=()=>{
+    const [kind,value]=wallpaper.value.split(/:(.*)/s),args={color:$('#theme-colors input:checked')?.value||'Default'};
+    if(kind==='picture')args.picture=value;else{args.background=kind==='color'?value:kind==='custom'?custom.value:'plain';args.pattern=pattern.checked;}
+    return args;
   };
-  $('#theme-form').onsubmit=event=>{event.preventDefault();const picture=$('#theme-picture').value;return send({color:chosen(),...(picture?{picture}:{})});};
+  const preview=()=>{
+    const a=chosen(),light=a.background?.startsWith('#')?a.background:choices.backgrounds[a.background];
+    custom.hidden=wallpaper.value!=='custom';$('#theme-pattern-row').hidden=Boolean(a.picture);$('#theme-picture-note').hidden=!a.picture;
+    themeOn($('#theme-preview'),{color:a.color,...(light?{background:{light}}:{})});
+  };
+  const show=theme=>{
+    const known=theme&&!theme.reset?theme:{},color=[...$('#theme-colors').querySelectorAll('input')].find(i=>themeKey(i.value)===themeKey(known.color))||$('#theme-colors input');
+    color.checked=true;
+    const picture=known.picture&&choices.pictures.find(n=>themeKey(n)===themeKey(known.picture)),back=known.background,named=back&&Object.keys(choices.backgrounds).find(n=>choices.backgrounds[n]===back.light&&back.dark!==back.light);
+    if(back&&!named)custom.value=back.light.toLowerCase();
+    wallpaper.value=picture?'picture:'+picture:named?'color:'+named:back?'custom':'plain';pattern.checked=known.pattern??true;preview();
+  };
+  let saved=choices.saved;
+  const listSaved=()=>{$('#theme-saved').replaceChildren(new Option(saved.length?'Choose a saved theme…':'None saved yet',''),...saved.map(t=>new Option(t.name,t.name)));$('#theme-saved').disabled=!saved.length;$('#theme-delete').hidden=true;};
+  const run=async work=>{
+    const buttons=[...$('#theme-form').querySelectorAll('button:not(.dialog-close)')];buttons.forEach(b=>{b.disabled=true;});$('#theme-error').textContent='';
+    try{await work();}catch(error){$('#theme-error').textContent=error.message;}finally{buttons.forEach(b=>{b.disabled=false;});}
+  };
+  const refreshSaved=async pick=>{const next=(await tool('set_chat_theme',{chat})).saved;if(selected!==chat)return;saved=next;listSaved();if(pick){$('#theme-saved').value=pick;$('#theme-delete').hidden=false;}};
+  $('#theme-saved').onchange=()=>{const t=saved.find(x=>x.name===$('#theme-saved').value);$('#theme-delete').hidden=!t;if(t)show(t.theme);};
+  $('#theme-save').onclick=()=>run(async()=>{const r=await tool('saved_themes',{action:'save',name:$('#theme-name').value,...chosen()});$('#theme-name').value='';await refreshSaved(r.name);toast(r.replaced?'Saved theme replaced':'Theme saved');});
+  $('#theme-delete').onclick=()=>run(async()=>{const n=$('#theme-saved').value;if(!n||!confirm('Delete your saved theme “'+n+'”?'))return;await tool('saved_themes',{action:'delete',name:n});await refreshSaved();toast('Saved theme deleted');});
+  const send=args=>run(async()=>{await tool('set_chat_theme',{chat,...args});$('#theme-dialog').close();toast(args.reset?'Theme reset for everyone':'Theme changed for everyone');await refreshChats();});
+  $('#theme-colors').onchange=wallpaper.onchange=custom.oninput=pattern.onchange=preview;
+  $('#theme-name').onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();$('#theme-save').click();}}; // Enter saves; it must not send
+  $('#theme-form').onsubmit=event=>{event.preventDefault();return send(chosen());};
   $('#theme-reset').onclick=()=>send({reset:true});
   $('#theme-form .dialog-close').onclick=()=>$('#theme-dialog').close();
-  $('#theme-dialog').showModal();
+  listSaved();show(choices.current);$('#theme-dialog').showModal();
 }
 const quickDialog = $('#quick-dialog');
 let quickSession = 0;

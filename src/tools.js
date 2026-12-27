@@ -10,7 +10,7 @@ import { resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { root } from './config.js';
 import { offeredTools } from './toolsets.js';
-import { COLORS, PICTURES, label, changesTheme, chooseTheme, describeTheme } from './chat-themes.js';
+import { COLORS, PICTURES, BACKGROUNDS, THEMES_KEY, label, changesTheme, chooseTheme, describeTheme, cleanName, findSaved } from './chat-themes.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { publicMessage, messageDeliveryStatus, mediaInfo, mediaThumbnail, mediaToolResult,parsePages,PAGE_SPEC,MEDIA_LIMIT,MEDIA_LIMITED,MEDIA_SIZE,INLINE_MEDIA_LIMIT,MEDIA_CHUNK_SIZE } from './media.js';
 import { MediaFiles } from './media-files.js';
@@ -348,11 +348,26 @@ export class Bridge {
     add('delete_contact','Delete a saved contact (the chat and its messages stay). Pass confirm: true.',{chat,confirm:z.literal(true)},async a=>{const c=person(a.chat);await w.connected().removeContact(c);const old=s.getRow('contacts',c);if(old)s.put('contacts',{id:c,name:undefined});return {id:c,status:'contact_deleted'};},{write:true,destructive:true});
     add('block_contact','Block or unblock a person. A blocked person cannot call you or send you messages.',{chat,blocked:z.boolean()},async a=>{const c=person(a.chat);await w.connected().updateBlockStatus(c,a.blocked?'block':'unblock');s.put('chats',{id:c,blocked:a.blocked});return {id:c,blocked:a.blocked};},{write:true,destructive:true,idempotent:true});
     add('set_disappearing_messages','Turn disappearing messages off, or set new messages in this chat to disappear after 24 hours, 7 days or 90 days.',{chat,duration:z.enum(['off','24h','7d','90d'])},async a=>{const seconds=DURATIONS[a.duration];await w.send(a.chat,{disappearingMessagesInChat:seconds||false});s.put('chats',{id:a.chat,ephemeralExpiration:seconds});return {chat:a.chat,disappearing:a.duration};},{write:true,idempotent:true});
-    add('set_chat_theme','Change how a chat looks in WhatsApp for EVERYONE in it (bubble color and background picture), like Chat theme > Everyone. The other people see the change and WhatsApp tells them. With only chat, lists the colors, the pictures and the current theme. Give a color, a picture or both; reset: true goes back to the default. WhatsApp is still rolling shared themes out, so older apps may not show one. It cannot set a theme for the user alone.',{chat,color:z.string().min(1).max(60).optional(),picture:z.string().min(1).max(80).optional(),reset:z.boolean().optional()},async a=>{
+    const saved=()=>s.kv(THEMES_KEY) || [],look={color:z.string().min(1).max(60).optional(),background:z.string().min(1).max(60).optional(),picture:z.string().min(1).max(80).optional(),pattern:z.boolean().optional()};
+    add('set_chat_theme','Change how a chat looks in WhatsApp for EVERYONE in it, like Chat theme > Everyone. The other people see the change and WhatsApp tells them. Give any of: color (chat bubbles), background (a color name, #RRGGBB or "plain"), picture (a WhatsApp wallpaper; not together with background), pattern (WhatsApp\'s doodles on or off). What you leave out stays as it is. Or theme: the name of a saved theme, or reset: true for WhatsApp\'s default. With only chat, lists every choice, the saved themes and the current theme. WhatsApp is still rolling shared themes out, so older apps may not show one. It cannot set a theme for the user alone, or use their own photo.',{chat,...look,theme:z.string().min(1).max(60).optional(),reset:z.boolean().optional()},async a=>{
       if(!/@(s\.whatsapp\.net|lid|g\.us)$/.test(a.chat))throw new Error('Select a person or a group chat');
-      if(!changesTheme(a))return {chat:a.chat,current:s.getChat(a.chat)?.theme||null,colors:COLORS.map(label),pictures:PICTURES.map(label)};
-      const theme=chooseTheme(a),sent=await w.setChatTheme(a.chat,theme);
+      const current=s.getChat(a.chat)?.theme;
+      if(!changesTheme(a))return {chat:a.chat,current:current||null,saved:saved(),colors:COLORS.map(label),backgrounds:Object.fromEntries(Object.entries(BACKGROUNDS).map(([n,c])=>[n,c[0]])),pictures:PICTURES.map(label)};
+      const theme=chooseTheme(a,{current,saved:saved()}),sent=await w.setChatTheme(a.chat,theme);
       return {chat:a.chat,theme:describeTheme(theme),status:sent.status};
+    },{write:true,idempotent:true});
+    add('saved_themes','The user\'s own chat themes, kept in Relay; this sends nothing. action save adds one, or replaces the one with that name: give any of color, background, picture and pattern as in set_chat_theme, or chat to start from that chat\'s current theme. action delete removes one. action list shows them. Use one with set_chat_theme and theme.',{action:z.enum(['list','save','delete']),name:z.string().max(60).optional(),chat:chat.optional(),...look},a=>{
+      const all=saved(),show=t=>({name:t.name,looks:describeTheme(t.theme)});
+      if(a.action==='list')return {themes:all.map(show)};
+      const name=cleanName(a.name),old=name&&findSaved(all,name);
+      if(!name || [...name].length>40)throw new Error('Give the theme a name of 1 to 40 characters.');
+      if(a.action==='delete'){if(!old)throw new Error('No saved theme is called "'+name+'".');s.kv(THEMES_KEY,all.filter(t=>t!==old));return {deleted:old.name};}
+      const current=a.chat&&s.getChat(a.chat)?.theme;
+      if(!changesTheme(a)&&(!current || current.reset))throw new Error(a.chat?'Relay knows of no theme in that chat to save.':'Give the theme a color, background or picture, or the chat to copy it from.');
+      if(!changesTheme(a)&&current.ownPhoto)throw new Error('That theme uses someone\'s own photo, which Relay cannot save.');
+      if(!old&&all.length>=50)throw new Error('You can save up to 50 themes. Delete one first.');
+      const entry={name,theme:chooseTheme(a,{current})};
+      s.kv(THEMES_KEY,old?all.map(t=>t===old?entry:t):[...all,entry]);return {...show(entry),replaced:Boolean(old)};
     },{write:true,idempotent:true});
     add('clear_chat','Clear every message in a chat for you (the chat stays, other people keep their copies). Starred messages are cleared too. Also removes Relay\'s synced copy. Pass confirm: true.',{chat,confirm:z.literal(true)},async a=>{
       const last=s.messages({chat:a.chat,limit:1})[0];if(!last)throw new Error('This chat has no synced messages to clear');

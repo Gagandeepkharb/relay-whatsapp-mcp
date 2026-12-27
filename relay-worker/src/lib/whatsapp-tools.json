@@ -3361,10 +3361,88 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 80
+        },
+        "background": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "pattern": {
+          "type": "boolean"
+        },
+        "theme": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
         }
       },
       "required": [
         "chat"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "saved_themes",
+    "description": "The user's own chat themes, kept in Relay; this sends nothing. action save adds one, or replaces the one with that name: give any of color, background, picture and pattern as in set_chat_theme, or chat to start from that chat's current theme. action delete removes one. action list shows them. Use one with set_chat_theme and theme.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "list",
+            "save",
+            "delete"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "chat": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 150,
+          "description": "Exact WhatsApp chat JID from list_chats, or a phone number with country code"
+        },
+        "color": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "background": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "picture": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "pattern": {
+          "type": "boolean"
+        },
+        "profile": {
+          "description": "Which linked WhatsApp to use: a profile id or name from list_profiles. Leave out for the main profile.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        }
+      },
+      "required": [
+        "action"
       ],
       "$schema": "http://json-schema.org/draft-07/schema#",
       "additionalProperties": false

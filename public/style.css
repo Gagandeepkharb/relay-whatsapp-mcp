@@ -37,7 +37,8 @@ label.check{display:flex;gap:8px;align-items:center;font-weight:500}label.check>
 .chatgpt-steps{margin:12px 0;padding-left:20px;font-size:13px;line-height:1.55}.chatgpt-steps li{margin-bottom:6px}#chatgpt-pending .list-card{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap;margin-top:10px}.code-match{font-family:ui-monospace,monospace;letter-spacing:.06em}#chatgpt-card pre{white-space:pre-wrap;word-break:break-all}
 .header-actions{display:flex;gap:14px;align-items:center}
 .messages.themed,.theme-preview.themed{background:var(--chat-paper)}
-.messages.themed .message.mine:not(.call-entry) .bubble{background:var(--bubble);border-color:var(--bubble);color:var(--bubble-ink)}
+.messages.themed .message.mine:not(.call-entry) .bubble{background:var(--bubble,#dfebd0);border-color:var(--bubble,#d8e5c8);color:var(--bubble-ink,inherit)}
+.messages.dark-paper :is(.message-meta,.message-author,.date-divider,.message-actions button){color:#fffd}
 .theme-preview{display:flex;flex-direction:column;gap:9px;background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:18px;margin:14px 0}
 .theme-preview span{width:46%;height:26px;border-radius:11px 11px 11px 2px;background:white;border:1px solid #e8ece3}
 .theme-preview span+span{align-self:flex-end;border-radius:11px 11px 2px 11px;background:var(--bubble,#dfebd0);border-color:var(--bubble,#d8e5c8)}
@@ -48,3 +49,8 @@ label.check{display:flex;gap:8px;align-items:center;font-weight:500}label.check>
 #theme-colors input:checked+span{box-shadow:0 0 0 2px white,0 0 0 4px var(--ink)}#theme-colors input:focus-visible+span{outline:2px solid #3563dc;outline-offset:5px}
 .theme-actions{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:18px}
 @media(max-width:760px){dialog#theme-dialog{padding:22px}}
+[hidden]#theme-custom,[hidden]#theme-pattern-row,[hidden]#theme-delete,[hidden]#theme-picture-note{display:none}
+#theme-custom{width:100%;height:40px;padding:4px;margin:0 0 12px;cursor:pointer}
+.theme-check{display:flex;align-items:center;gap:9px;margin:10px 0 14px}.theme-check input{width:auto;margin:0}
+.theme-saved{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:0;min-width:0}.theme-saved legend{font-size:11px;padding:0 5px}
+.theme-saved div{display:flex;align-items:center;gap:10px}.theme-saved div+div{margin-top:8px}.theme-saved :is(select,input){flex:1;min-width:0;margin:0}

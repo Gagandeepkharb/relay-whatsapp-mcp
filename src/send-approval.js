@@ -9,7 +9,7 @@
 // What Relay can't do: tell a person from a program that holds the owner token. Anything with the owner token (the
 // dashboard, the local stdio adapter, the hosted relay's agent) is trusted as the owner, as it is for every other
 // owner-only setting. The AI's own tools never reach the approval routes or the setting.
-import { changesTheme, chooseTheme, describeTheme } from './chat-themes.js';
+import { THEMES_KEY, changesTheme, chooseTheme, describeTheme } from './chat-themes.js';
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 
@@ -64,7 +64,7 @@ async function describe(bridge, name, a) {
   if (name === 'create_poll') show.text = a.name + '\n' + a.options.map((o, i) => (i + 1) + '. ' + o).join('\n');
   if (name === 'send_event') show.text = [a.name, a.description, 'Starts ' + a.startTime, a.endTime && 'Ends ' + a.endTime].filter(Boolean).join('\n');
   if (name === 'react_message') show.text = a.emoji ? 'Reaction ' + a.emoji : 'Remove your reaction';
-  if (name === 'set_chat_theme') { show.text = describeTheme(chooseTheme(a)); show.note = 'Everyone in this chat sees the new theme'; }
+  if (name === 'set_chat_theme') { show.text = describeTheme(chooseTheme(a, { current: bridge.store.getChat(a.chat)?.theme, saved: bridge.store.kv(THEMES_KEY) || [] })); show.note = 'Everyone in this chat sees the new theme'; }
   if (name === 'choose_option') show.text = 'Option: ' + a.option;
   if (name === 'forward_message') {
     const m = bridge.store.getMessage(a.chat, a.id);

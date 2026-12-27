@@ -263,8 +263,8 @@ test('the card and the dashboard both work through the hosted Cloudflare relay',
 const GPT = { 'openai/userAgent': 'ChatGPT/1', 'openai/subject': 'v1/test' };
 test('ChatGPT: the card in the chat has the key, the model never does, and without the key nothing is sent', async t => {
   const r = await relay(t), list = async () => (await r.post('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/list' }, { 'MCP-Protocol-Version': '2025-11-25' })).body.result.tools;
-  await r.owner('/api/send-approval', { enabled: false }); assert.equal((await list()).length, 70, 'approval off: no card, no extra tool'); await r.turnOn();
-  const tools = await list(); assert.equal(tools.length, 71);
+  await r.owner('/api/send-approval', { enabled: false }); assert.equal((await list()).length, 71, 'approval off: no card, no extra tool'); await r.turnOn();
+  const tools = await list(); assert.equal(tools.length, 72);
   assert.deepEqual(tools.filter(x => x._meta?.ui?.resourceUri).map(x => x.name).sort(), [...SEND_TOOLS].sort());
   assert.deepEqual(tools.find(x => x.name === ANSWER_TOOL)._meta.ui.visibility, ['app']);
   const sent = (await r.mcp('send_message', { chat: alex, text: 'From ChatGPT' }, { _meta: GPT })).result, card = sent._meta[CARD_META];
@@ -373,4 +373,17 @@ test('local apps that cannot show a card wait for the dashboard; the AI hears on
   assert.equal(r.sent.length, 0);
   await r.owner('/api/send-approvals/' + pending[0].id + '/send', {});
   assert.equal(textOf(await call).status, 'demo_submitted'); assert.equal(r.sent.length, 1);
+});
+
+test('themes: the card shows the whole theme, and a saved theme changed after the card stops the send', async t => {
+  const r = await relay(t), set = []; r.wa.setChatTheme = async (chat, theme) => { set.push({ chat, theme }); return { status: 'ok' }; };
+  const ask = async a => (await r.post('/api/tools/set_chat_theme', { chat: alex, ...a })).body.result;
+  assert.equal((await ask({})).colors.length, 23, 'listing needs no approval');
+  assert.equal((await r.post('/api/tools/saved_themes', { action: 'save', name: 'Calm', color: 'lemon' })).body.result.name, 'Calm', 'saving sends nothing, so it needs none');
+  const one = await ask({ theme: 'Calm' }); assert.equal(one.status, 'awaiting_approval'); assert.equal(set.length, 0);
+  assert.match(r.approvals.get(one.approvalId).card.show.text, /^Lemon bubbles/);
+  await r.post('/api/tools/saved_themes', { action: 'save', name: 'Calm', color: 'red' });
+  assert.equal((await r.approvals.approve(one.approvalId, { via: 'dashboard' })).status, 'failed'); assert.equal(set.length, 0);
+  const two = await ask({ theme: 'Calm' }); assert.equal((await r.approvals.approve(two.approvalId, { via: 'dashboard' })).status, 'sent');
+  assert.equal(set.length, 1); assert.equal(set[0].theme.color, 'Red');
 });
