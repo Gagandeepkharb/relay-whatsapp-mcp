@@ -84,6 +84,7 @@ test('approval: the owner sees the theme and that everyone gets it; listing need
   const store = new Store(':memory:'), config = { allowed: new Set(), readOnly: false }, bridge = new Bridge(store, new DemoWhatsApp(store, config), config);
   const text = cardText({ tool: 'set_chat_theme', to: recipient(store, alex), show: { text: describeTheme(chooseTheme({ color: 'red' })), note: 'Everyone in this chat sees the new theme' } });
   assert.match(text, /^Change the chat theme for everyone in the chat with Alex Morgan \(\+15550100001\)\?/); assert.match(text, /Red bubbles, wallpaper stays as it is/);
+  assert.match(cardText({ tool: 'send_message', to: recipient(store, '447700900123@s.whatsapp.net'), show: { text: 'hi' } }), /^Send this message to someone you have not saved \(\+447700900123\)\?/);
   await assert.rejects(bridge.call('set_chat_theme', { chat: 'status@broadcast', color: 'Red' }));
   config.readOnly = true; await assert.rejects(bridge.call('set_chat_theme', { chat: alex, color: 'Red' }), /read.only/i);
   store.close();

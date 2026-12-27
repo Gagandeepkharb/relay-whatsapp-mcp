@@ -37,6 +37,7 @@ const TITLES = {
 };
 
 // Who a chat is, as the card shows it: a name and a number (or "Group").
+const NO_NAME = 'No saved name'; // the drawn cards show this as the name
 export function recipient(store, chat) {
   if (!chat) return null;
   const contacts = new Map(store.list('contacts').map(c => [c.id, c])), chats = new Map(store.list('chats').map(c => [c.id, c]));
@@ -44,7 +45,7 @@ export function recipient(store, chat) {
   if (chat.endsWith('@g.us')) return { chat, name: oneLine(chats.get(chat)?.name) || 'Unnamed group', number: 'Group chat', group: true };
   const c = contacts.get(chat) || (phoneJid && contacts.get(phoneJid)) || {};
   const number = phoneJid?.endsWith('@s.whatsapp.net') ? '+' + phoneJid.split('@')[0] : 'Number not known (WhatsApp hides it)';
-  return { chat, name: oneLine(c.name || c.notify || c.verifiedName || chats.get(chat)?.name) || 'No saved name', number, group: false };
+  return { chat, name: oneLine(c.name || c.notify || c.verifiedName || chats.get(chat)?.name) || NO_NAME, number, group: false };
 }
 
 async function fileDigest(path) {
@@ -96,7 +97,7 @@ export const CARD_TEXT_MAX = 4000;
 const VERBS = { send_message: 'Send this message', send_media: 'Send this file', send_voice_note: 'Send this voice note', send_contact: 'Send this contact card', create_poll: 'Send this poll',
   send_event: 'Send this event invitation', forward_message: 'Forward this message', schedule_message: 'Schedule this message', edit_message: 'Change your message', choose_option: 'Send this choice', react_message: 'Send this reaction', set_chat_theme: 'Change the chat theme for everyone' };
 export function cardText(card) {
-  const r = card.to, s = card.show, about = [], lines = [(VERBS[card.tool] || 'Send this') + (card.tool === 'set_chat_theme' ? ' in the chat with ' : ' to ') + r.name + ' (' + r.number + ')?'];
+  const r = card.to, s = card.show, about = [], lines = [(VERBS[card.tool] || 'Send this') + (card.tool === 'set_chat_theme' ? ' in the chat with ' : ' to ') + (r.name === NO_NAME ? 'someone you have not saved' : r.name) + ' (' + r.number + ')?'];
   if (s.when) about.push('Goes out: ' + oneLine(s.when) + '.');
   if (card.profile) about.push('From your profile: ' + oneLine(card.profile) + '.');
   if (s.from) about.push('Forwarded from: ' + s.from.name + ' (' + s.from.number + ').');
