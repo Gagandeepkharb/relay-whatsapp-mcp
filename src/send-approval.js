@@ -66,8 +66,7 @@ async function describe(bridge, name, a) {
   if (name === 'react_message') show.text = a.emoji ? 'Reaction ' + a.emoji : 'Remove your reaction';
   if (name === 'set_chat_theme') { show.text = describeTheme(chooseTheme(a, { current: bridge.themeOf(a.chat), saved: bridge.store.kv(THEMES_KEY) || [] })); show.note = 'Everyone in this chat sees the new theme'; }
   if (name === 'set_chat_theme' && a.photo) {
-    const entry = bridge.mediaFile?.(a.photo);
-    if (!entry?.path) throw new Error('Unknown photo');
+    const entry = bridge.themePhoto(a);
     show.file = { name: entry.filename, type: entry.mimeType, kind: 'image', bytes: entry.sizeBytes, sha256: await fileDigest(entry.path) };
   }
   if (name === 'choose_option') show.text = 'Option: ' + a.option;

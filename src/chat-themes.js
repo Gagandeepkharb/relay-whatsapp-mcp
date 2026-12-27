@@ -94,7 +94,7 @@ export function chooseTheme(a, { current, saved = [] } = {}) {
     const plain = words(a.background).join() === 'plain';
     theme = overlay(theme, { ...(plain ? {} : { background: pickBackground(a.background) }), pattern: a.pattern ?? theme.pattern ?? plain });
   } else if (a.pattern !== undefined && !theme.picture && !theme.photo && !theme.other) theme.pattern = a.pattern;
-  if (a.pattern && theme.pattern === undefined) throw new Error('A picture or photo has no pattern. Use the pattern with a plain or colored background.');
+  if (theme.pattern === undefined && (a.pattern || (a.pattern === false && !a.picture && !a.photo))) throw new Error('A picture or photo has no pattern. Use the pattern with a plain or colored background.');
   return theme;
 }
 

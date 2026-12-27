@@ -27,19 +27,27 @@ export async function wallpaperJpeg(path, { ffmpeg = 'ffmpeg', dir }) {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const out = resolve(dir, randomUUID() + '.jpg');
   try {
-    await run(ffmpeg, ['-v', 'error', '-nostdin', '-y', '-i', path, '-frames:v', '1', '-vf', "scale=w='min(2560,iw)':h='min(2560,ih)':force_original_aspect_ratio=decrease", '-map_metadata', '-1', '-pix_fmt', 'yuvj420p', '-q:v', '3', out])
+    await run(ffmpeg, ['-v', 'error', '-nostdin', '-y', ...SAFE_INPUT, '-i', path, '-frames:v', '1', '-vf', "scale=w='min(2560,iw)':h='min(2560,ih)':force_original_aspect_ratio=decrease", '-map_metadata', '-1', '-pix_fmt', 'yuvj420p', '-q:v', '3', out])
       .catch(e => { throw new Error(/^ffmpeg is needed/.test(e.message) ? 'ffmpeg is needed to prepare that photo. Install ffmpeg, or choose the photo under Theme on Relay\'s dashboard.' : 'That file could not be read as a photo.'); });
     return readFileSync(out);
   } finally { rmSync(out, { force: true }); }
 }
-// Whether every part before the picture data is one that a JPEG needs (no EXIF, XMP or comments), and the file isn't oversized.
+// Whether the file holds only what a JPEG needs to be drawn: no EXIF, XMP, comments, thumbnails or extra images, no unknown
+// parts, nothing between or after the picture data, and not oversized.
 export function cleanJpeg(b) {
   if (b.length > 5 * 1024 * 1024 || b[0] !== 0xff || b[1] !== 0xd8) return false;
-  for (let i = 2; i + 4 <= b.length; i += 2 + b.readUInt16BE(i + 2)) {
+  let i = 2, scans = 0;
+  while (i + 1 < b.length) {
     if (b[i] !== 0xff) return false;
     const kind = b[i + 1];
-    if (kind === 0xda) return true;
-    if (kind === 0xfe || (kind > 0xe0 && kind <= 0xef && kind !== 0xe2)) return false; // 0xe0 is JFIF and 0xe2 the color profile
+    if (kind === 0xd9) return scans > 0 && i + 2 === b.length;
+    if (i + 4 > b.length) return false;
+    const size = b.readUInt16BE(i + 2), text = b.toString('latin1', i + 4, i + 16);
+    if (size < 2) return false;
+    const jfif = kind === 0xe0 && text.startsWith('JFIF\0') && size === 16, color = kind === 0xe2 && text === 'ICC_PROFILE\0';
+    if (!jfif && !color && ![0xdb, 0xc0, 0xc1, 0xc2, 0xc4, 0xda, 0xdd].includes(kind)) return false;
+    i += 2 + size;
+    if (kind === 0xda) { scans++; while (i + 1 < b.length && !(b[i] === 0xff && b[i + 1] !== 0 && !(b[i + 1] >= 0xd0 && b[i + 1] <= 0xd7))) i++; }
   }
   return false;
 }

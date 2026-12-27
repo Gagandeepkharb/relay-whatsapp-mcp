@@ -99,7 +99,7 @@ test('backgrounds, single parts and pattern: what is left out stays', () => {
   // Someone's own photo, or a color Relay can't name, is never sent again and so stays.
   const photo = read({ colorSchemeId: 'New-One', customImage: { directPath: '/x' } }), sent = a => Object.keys(themeMessage(chooseTheme(a, { current: photo })).protocolMessage.chatThemeSetting).sort().join();
   assert.equal(sent({ color: 'lime' }), 'colorSchemeId,settingTimestampMs'); assert.match(describeTheme(chooseTheme({ color: 'lime' }, { current: photo })), /Lime bubbles, the photo stays/);
-  assert.equal(sent({ background: 'sage' }), 'settingTimestampMs,solidColor'); assert.throws(() => chooseTheme({ pattern: true }, { current: photo }), /has no pattern/);
+  assert.equal(sent({ background: 'sage' }), 'settingTimestampMs,solidColor'); assert.throws(() => chooseTheme({ pattern: true }, { current: photo }), /has no pattern/); assert.throws(() => chooseTheme({ pattern: false }, { current: photo }), /has no pattern/);
   assert.deepEqual(chooseTheme({ color: 'red' }, { current: { reset: true, at: 9 } }), { color: 'Red' });
   assert.throws(() => chooseTheme({ background: 'sage', picture: 'space' }), /not both/);
   assert.throws(() => chooseTheme({ pattern: true }, { current: now }), /picture or photo has no pattern/);
@@ -154,15 +154,16 @@ test('merging a hidden-ID chat keeps the newer theme', () => {
 test('your own photo: checked, approved by its content, encrypted as WhatsApp expects, and stripped of hidden data', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'relay-wall-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
   const part = (kind, text) => { const b = Buffer.alloc(4 + text.length); b[0] = 0xff; b[1] = kind; b.writeUInt16BE(2 + text.length, 2); b.write(text, 4); return b; };
-  const jpeg = (...parts) => Buffer.concat([Buffer.from([0xff, 0xd8]), ...parts, part(0xda, 'x'), Buffer.from('picture'), Buffer.from([0xff, 0xd9])]);
-  assert.equal(cleanJpeg(jpeg(part(0xe0, 'JFIF'), part(0xdb, 'q'))), true); for (const [k, s] of [[0xe1, 'Exif'], [0xfe, 'comment'], [0xed, 'Photoshop']]) assert.equal(cleanJpeg(jpeg(part(k, s))), false);
+  const jpeg = (...parts) => Buffer.concat([Buffer.from([0xff, 0xd8]), ...parts.map(p => p.jfif ? part(0xe0, 'JFIF\0\x01\x01\0\0\x01\0\x01\0\0') : p), part(0xda, 'x'), Buffer.from('picture'), Buffer.from([0xff, 0xd9])]);
+  assert.equal(cleanJpeg(jpeg({ jfif: 1 }, part(0xdb, 'q'), part(0xe2, 'ICC_PROFILE\0abc'))), true); for (const [k, s] of [[0xe1, 'Exif'], [0xfe, 'comment'], [0xed, 'Photoshop'], [0xe0, 'JFXX thumbnail'], [0xe2, 'MPF second one'], [0xf0, 'odd']]) assert.equal(cleanJpeg(jpeg(part(k, s))), false);
+  { const good = jpeg({ jfif: 1 }), end = good.subarray(-2), body = good.subarray(0, -2); for (const b of [Buffer.concat([good, Buffer.from('SECRET')]), Buffer.concat([good, good]), Buffer.concat([body, part(0xe1, 'Exif'), end]), Buffer.concat([body, part(0xfe, 'x'), end]), body]) assert.equal(cleanJpeg(b), false); }
   for (const b of [Buffer.from('GIF89a'), Buffer.from([0xff, 0xd8]), Buffer.alloc(0)]) assert.equal(cleanJpeg(b), false);
 
   const store = new Store(':memory:'), config = { allowed: new Set(), readOnly: false, dir }, wa = new WhatsApp(store, config), bridge = new Bridge(store, wa, config), relayed = [], uploads = [];
   wa.lib = baileys; wa.BufferJSON = baileys.BufferJSON; wa.state = 'connected'; store.put('chats', { id: alex, name: 'Alex' });
   wa.sock = { user: { id: '15550000000@s.whatsapp.net' }, relayMessage: async (chat, message, options) => { relayed.push({ message, options }); },
     waUploadToServer: async (path, o) => { uploads.push({ bytes: readFileSync(path), path, ...o }); return { directPath: '/v/t62/x' }; } };
-  const photo = jpeg(part(0xe0, 'JFIF')), put = async (bytes, chat = alex, mimeType = 'image/jpeg') => { const u = await bridge.call('create_media_upload', { chat, sizeBytes: bytes.length, mimeType, filename: 'beach.jpg' }); await bridge.call('upload_media_chunk', { fileId: u.fileId, offset: 0, base64: bytes.toString('base64') }); return u.fileId; };
+  const photo = jpeg({ jfif: 1 }), put = async (bytes, chat = alex, mimeType = 'image/jpeg') => { const u = await bridge.call('create_media_upload', { chat, sizeBytes: bytes.length, mimeType, filename: 'beach.jpg' }); await bridge.call('upload_media_chunk', { fileId: u.fileId, offset: 0, base64: bytes.toString('base64') }); return u.fileId; };
   const fileId = await put(photo), done = await bridge.call('set_chat_theme', { chat: alex, photo: fileId, color: 'pink' });
   assert.equal(done.theme, 'Pink bubbles, your own photo');
   const image = relayed[0].message.protocolMessage.chatThemeSetting.customImage; assert.equal(image.directPath, '/v/t62/x'); assert.equal(uploads[0].mediaType, 'chat-wallpaper-image'); assert.equal(baileys.MEDIA_PATH_MAP['chat-wallpaper-image'], '/mms/chat-wallpaper-image');
@@ -181,7 +182,8 @@ test('your own photo: checked, approved by its content, encrypted as WhatsApp ex
 
   if (spawnSync('ffmpeg', ['-version']).status !== 0) return t.diagnostic('no ffmpeg: conversion not checked');
   const png = join(dir, 'a.png'); spawnSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=red:s=3000x1000', '-frames:v', '1', '-metadata', 'comment=SECRETPLACE', png]);
-  const made = await wallpaperJpeg(png, { dir }); assert.equal(cleanJpeg(made) || made.includes('Lavc'), true); assert.equal(made.includes('SECRETPLACE'), false);
+  writeFileSync(join(dir, 'list.bin'), 'ffconcat version 1.0\nfile a.png\n'); await assert.rejects(wallpaperJpeg(join(dir, 'list.bin'), { dir }), /could not be read as a photo/, 'a playlist cannot pull in another file');
+  const made = await wallpaperJpeg(png, { dir }); assert.equal(made.readUInt16BE(0), 0xffd8); assert.equal(made.includes('SECRETPLACE'), false);
   writeFileSync(join(dir, 'bad.jpg'), 'not a picture'); await assert.rejects(wallpaperJpeg(join(dir, 'bad.jpg'), { dir }), /could not be read as a photo/);
 });
 

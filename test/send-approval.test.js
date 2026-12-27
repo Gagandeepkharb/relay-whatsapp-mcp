@@ -379,6 +379,10 @@ test('themes: the card shows the whole theme, and a saved theme changed after th
   const r = await relay(t), set = []; r.wa.setChatTheme = async (chat, theme) => { set.push({ chat, theme }); return { status: 'ok' }; };
   const ask = async a => (await r.post('/api/tools/set_chat_theme', { chat: alex, ...a })).body.result;
   assert.equal((await ask({})).colors.length, 23, 'listing needs no approval');
+  // A photo that can't be sent never gets a card.
+  const up = async (chat, mimeType, done = true) => { const f = (await r.post('/api/tools/create_media_upload', { chat, sizeBytes: 2, mimeType, filename: 'x' })).body.result.fileId; if (done) await r.post('/api/tools/upload_media_chunk', { fileId: f, offset: 0, base64: 'aGk=' }); return f; };
+  for (const photo of [await up('15550100002@s.whatsapp.net', 'image/jpeg'), await up(alex, 'image/jpeg', false), await up(alex, 'application/pdf')]) { const x = await r.post('/api/tools/set_chat_theme', { chat: alex, photo }); assert.notEqual(x.body.result?.status, 'awaiting_approval'); assert.match(JSON.stringify(x.body), /another chat|incomplete|must be a photo/); }
+  const good = await ask({ photo: await up(alex, 'image/jpeg') }); assert.equal(good.status, 'awaiting_approval'); assert.equal(r.approvals.get(good.approvalId).card.show.file.name, 'x');
   assert.equal((await r.post('/api/tools/saved_themes', { action: 'save', name: 'Calm', color: 'lemon' })).body.result.name, 'Calm', 'saving sends nothing, so it needs none');
   const one = await ask({ theme: 'Calm' }); assert.equal(one.status, 'awaiting_approval'); assert.equal(set.length, 0);
   assert.match(r.approvals.get(one.approvalId).card.show.text, /^Lemon bubbles/);

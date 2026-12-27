@@ -505,7 +505,7 @@ async function openTheme(){
   const toSave=()=>{if(wallpaper.value==='photo'||wallpaper.value==='keep')throw new Error('A photo can’t be saved in a theme. Choose a color or a picture as the wallpaper.');return {chat,...(touched.size||whole?changes():choices.current&&!choices.current.reset?{}:chosen())};};
   let saved=choices.saved;
   const listSaved=()=>{$('#theme-saved').replaceChildren(new Option(saved.length?'Choose a saved theme…':'None saved yet',''),...saved.map(t=>new Option(t.name,t.name)));$('#theme-saved').disabled=!saved.length;$('#theme-delete').hidden=true;};
-  const buttons=[...$('#theme-form').querySelectorAll('button:not(.dialog-close)')],enable=on=>buttons.forEach(b=>{b.disabled=!on;});
+  const buttons=[...$('#theme-form').querySelectorAll('button:not(.dialog-close),input,select')],enable=on=>{buttons.forEach(b=>{b.disabled=!on;});if(on)$('#theme-saved').disabled=!saved.length;};
   // An answer that arrives after the owner moved on must not touch the dialog of another chat.
   const run=async work=>{enable(false);$('#theme-error').textContent='';try{await work();}catch(error){if(here())$('#theme-error').textContent=error.message;else toast(error.message);}finally{if(here())enable(true);}};
   const refreshSaved=async(pick='')=>{if(!here())return;const next=(await tool('set_chat_theme',{chat})).saved;if(!here())return;saved=next;listSaved();$('#theme-saved').value=pick;pickSaved();};
@@ -513,7 +513,7 @@ async function openTheme(){
   $('#theme-saved').onchange=pickSaved;
   $('#theme-save').onclick=()=>run(async()=>{const r=await tool('saved_themes',{action:'save',name:$('#theme-name').value,...toSave()});$('#theme-name').value='';await refreshSaved(r.name);toast(r.replaced?'Saved theme replaced':'Theme saved');});
   $('#theme-delete').onclick=()=>run(async()=>{const n=$('#theme-saved').value;if(!n||!confirm('Delete your saved theme “'+n+'”?'))return;await tool('saved_themes',{action:'delete',name:n});await refreshSaved();toast('Saved theme deleted');});
-  const send=pick=>run(async()=>{const args=pick();if(!args.reset&&photo&&wallpaper.value==='photo')args.photo=(await uploadFile(chat,photo.file)).fileId;await tool('set_chat_theme',{chat,...args});if(here())$('#theme-dialog').close();toast(args.reset?'Theme reset for everyone':'Theme changed for everyone');await refreshChats();});
+  const send=pick=>run(async()=>{const args=pick();if(!args.reset&&photo&&wallpaper.value==='photo'){args.photo=(await uploadFile(chat,photo.file)).fileId;if(!here())throw new Error('Stopped: the theme was not changed.');}await tool('set_chat_theme',{chat,...args});if(here())$('#theme-dialog').close();toast(args.reset?'Theme reset for everyone':'Theme changed for everyone');await refreshChats();});
   const edit=part=>()=>{touched.add(part);preview();};
   $('#theme-colors').onchange=edit('color');wallpaper.onchange=custom.oninput=edit('wallpaper');pattern.onchange=edit('pattern');
   box.onchange=()=>run(async()=>{const file=box.files[0];photo=null;preview();if(!file)return;const made=await wallpaperPhoto(file);if(!here())return;photo=made;touched.add('wallpaper');preview();});
@@ -521,6 +521,7 @@ async function openTheme(){
   $('#theme-form').onkeydown=event=>{if(event.key!=='Enter'||event.isComposing||event.target.tagName==='BUTTON'||event.target.type==='file')return;event.preventDefault();if(event.target.id==='theme-name')$('#theme-save').click();};
   $('#theme-form').onsubmit=event=>{event.preventDefault();return send(changes);};
   $('#theme-reset').onclick=()=>send(()=>({reset:true}));
+  $('#theme-dialog').onclose=()=>{if(here())++themeSession;}; // closing while a photo is still uploading stops the change
   $('#theme-form .dialog-close').onclick=()=>$('#theme-dialog').close();
   enable(true);listSaved();show(choices.current);$('#theme-dialog').showModal();
 }
