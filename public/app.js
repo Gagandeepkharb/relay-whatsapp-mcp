@@ -444,11 +444,25 @@ function themeOn(element,theme){
 }
 function paintTheme(){themeOn($('#messages'),chats.find(c=>c.id===selected)?.theme);}
 let themeSession=0;
+// Drawn again as a JPEG: smaller, and without the place, camera and time that a photo file can carry. Everyone in the chat gets it.
+async function wallpaperPhoto(file){
+  const url=URL.createObjectURL(file),image=new Image();
+  try{
+    await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=()=>reject(new Error('This browser can’t open that photo. Try a JPEG or PNG.'));image.src=url;});
+    const scale=Math.min(1,2560/Math.max(image.naturalWidth,image.naturalHeight)),canvas=document.createElement('canvas'),c=canvas.getContext('2d');
+    canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
+    c.fillStyle='#fff';c.fillRect(0,0,canvas.width,canvas.height);c.drawImage(image,0,0,canvas.width,canvas.height);
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.88));if(!blob)throw new Error('That photo could not be prepared.');
+    const small=document.createElement('canvas');small.width=480;small.height=Math.max(1,Math.round(480*canvas.height/canvas.width));small.getContext('2d').drawImage(canvas,0,0,small.width,small.height);
+    return {file:new File([blob],'wallpaper.jpg',{type:'image/jpeg'}),url:small.toDataURL('image/jpeg',.8)};
+  }finally{URL.revokeObjectURL(url);}
+}
 async function openTheme(){
   if(!selected)return;
   const session=++themeSession,chat=selected,owner=profile,here=()=>session===themeSession&&selected===chat&&profile===owner;
   const choices=await tool('set_chat_theme',{chat});if(!here())return;
-  const touched=new Set();let whole=null; // what the owner changed here; or the saved theme they picked
+  const touched=new Set();let whole=null,photo=null; // what the owner changed here, the saved theme they started from, and their own photo
+  const box=$('#theme-photo');box.value='';
   const wallpaper=$('#theme-wallpaper'),custom=$('#theme-custom'),pattern=$('#theme-pattern'),group=(title,options)=>{const g=document.createElement('optgroup');g.label=title;g.append(...options);return g;};
   $('#theme-note').textContent='Everyone in “'+name(chat)+'” sees the new theme, and WhatsApp tells them it changed. Older versions of WhatsApp may not show it.';
   $('#theme-error').textContent='';$('#theme-name').value='';
@@ -457,51 +471,54 @@ async function openTheme(){
     input.type='radio';input.name='theme-color';input.value=text;input.setAttribute('aria-label',text);
     wrap.title=text;dot.style.background=THEME_COLORS[themeColor(text)]?.[0]||'#ccc';wrap.append(input,dot);return wrap;
   }));
-  wallpaper.replaceChildren(new Option('Plain','plain'),new Option('My own color…','custom'),group('Colors',Object.keys(choices.backgrounds).map(n=>new Option(n,'color:'+n))),group('WhatsApp pictures',choices.pictures.map(n=>new Option(n,'picture:'+n))));
+  wallpaper.replaceChildren(new Option('Plain','plain'),new Option('My own color…','custom'),new Option('My own photo…','photo'),group('Colors',Object.keys(choices.backgrounds).map(n=>new Option(n,'color:'+n))),group('WhatsApp pictures',choices.pictures.map(n=>new Option(n,'picture:'+n))));
   // What the controls say now, as tool arguments.
   const chosen=()=>{
     const [kind,value]=wallpaper.value.split(/:(.*)/s),args={color:$('#theme-colors input:checked')?.value||'Default'};
-    if(kind==='keep')return args;if(kind==='picture')args.picture=value;else{args.background=kind==='color'?value:kind==='custom'?custom.value:'plain';args.pattern=pattern.checked;}
+    if(kind==='keep'||kind==='photo')return args;if(kind==='picture')args.picture=value;else{args.background=kind==='color'?value:kind==='custom'?custom.value:'plain';args.pattern=pattern.checked;}
     return args;
   };
   // Only what changed is sent, so the rest of the theme stays exactly as it is.
   const changes=()=>{
-    if(whole)return {theme:whole};
-    const a=chosen(),out={};
+    const a=chosen(),out=whole?{theme:whole}:{};
     if(touched.has('color'))out.color=a.color;
-    if(touched.has('wallpaper')){if(a.picture)out.picture=a.picture;else if(a.background)out.background=a.background;}
+    if(touched.has('wallpaper')){if(a.picture)out.picture=a.picture;else if(a.background)out.background=a.background;else if(wallpaper.value==='photo'&&!photo)throw new Error('Choose a photo first.');}
     if(a.pattern!==undefined&&(touched.has('pattern')||out.background))out.pattern=a.pattern;
-    if(!Object.keys(out).length)throw new Error('Choose a color, a wallpaper or a saved theme first.');
+    if(!Object.keys(out).length&&!(photo&&wallpaper.value==='photo'))throw new Error('Choose a color, a wallpaper or a saved theme first.');
     return out;
   };
   const preview=()=>{
     const a=chosen(),light=a.background?.startsWith('#')?a.background:choices.backgrounds[a.background];
-    custom.hidden=wallpaper.value!=='custom';$('#theme-pattern-row').hidden=!a.background;$('#theme-picture-note').hidden=!a.picture;
+    custom.hidden=wallpaper.value!=='custom';box.hidden=wallpaper.value!=='photo';
+    const mine=photo&&!box.hidden;$('#theme-preview').classList.toggle('photo',Boolean(mine));$('#theme-preview').style.backgroundImage=mine?`url(${photo.url})`:'';$('#theme-pattern-row').hidden=!a.background;$('#theme-picture-note').hidden=!a.picture;
     themeOn($('#theme-preview'),{color:a.color,...(light?{background:{light}}:{})});
   };
   const show=theme=>{
     const known=theme&&!theme.reset?theme:{},color=[...$('#theme-colors').querySelectorAll('input')].find(i=>themeKey(i.value)===themeKey(known.color||'Default'));
-    for(const i of $('#theme-colors').querySelectorAll('input'))i.checked=i===color&&!known.unknown?.includes('color');
-    wallpaper.querySelector('option[value=keep]')?.remove();if(known.unknown?.includes('wallpaper'))wallpaper.prepend(new Option('A photo or picture Relay can’t show','keep'));
+    for(const i of $('#theme-colors').querySelectorAll('input'))i.checked=i===color&&(known.color||!theme);
+    wallpaper.querySelector('option[value=keep]')?.remove();const keep=theme&&!theme.reset&&!known.picture&&!known.background&&known.pattern===undefined;if(keep)wallpaper.prepend(new Option(known.photo?'The photo in this chat':'As it is now','keep'));
     const picture=known.picture&&choices.pictures.find(n=>themeKey(n)===themeKey(known.picture)),back=known.background,named=back&&Object.keys(choices.backgrounds).find(n=>choices.backgrounds[n]===back.light&&back.dark!==back.light);
     if(back&&!named)custom.value=back.light.toLowerCase();
-    wallpaper.value=known.unknown?.includes('wallpaper')?'keep':picture?'picture:'+picture:named?'color:'+named:back?'custom':'plain';pattern.checked=known.pattern??true;preview();
+    wallpaper.value=keep?'keep':picture?'picture:'+picture:named?'color:'+named:back?'custom':'plain';pattern.checked=known.pattern??true;preview();
   };
-  const savable=()=>{const a=chosen();if(!$('#theme-colors input:checked')||(!a.picture&&!a.background))throw new Error('Choose a color and a wallpaper to save.');return a;};
+  // A saved theme starts from the chat's look (or the saved theme picked here), so nothing that isn't shown gets lost.
+  const toSave=()=>{if(wallpaper.value==='photo'||wallpaper.value==='keep')throw new Error('A photo can’t be saved in a theme. Choose a color or a picture as the wallpaper.');return {chat,...(touched.size||whole?changes():choices.current&&!choices.current.reset?{}:chosen())};};
   let saved=choices.saved;
   const listSaved=()=>{$('#theme-saved').replaceChildren(new Option(saved.length?'Choose a saved theme…':'None saved yet',''),...saved.map(t=>new Option(t.name,t.name)));$('#theme-saved').disabled=!saved.length;$('#theme-delete').hidden=true;};
   const buttons=[...$('#theme-form').querySelectorAll('button:not(.dialog-close)')],enable=on=>buttons.forEach(b=>{b.disabled=!on;});
   // An answer that arrives after the owner moved on must not touch the dialog of another chat.
   const run=async work=>{enable(false);$('#theme-error').textContent='';try{await work();}catch(error){if(here())$('#theme-error').textContent=error.message;else toast(error.message);}finally{if(here())enable(true);}};
-  const refreshSaved=async pick=>{if(!here())return;const next=(await tool('set_chat_theme',{chat})).saved;if(!here())return;saved=next;listSaved();if(pick){$('#theme-saved').value=pick;$('#theme-delete').hidden=false;}};
-  $('#theme-saved').onchange=()=>{const t=saved.find(x=>x.name===$('#theme-saved').value);$('#theme-delete').hidden=!t;if(t)show(t.theme);else show(choices.current);touched.clear();whole=t?.name||null;};
-  $('#theme-save').onclick=()=>run(async()=>{const r=await tool('saved_themes',{action:'save',name:$('#theme-name').value,...savable()});$('#theme-name').value='';await refreshSaved(r.name);toast(r.replaced?'Saved theme replaced':'Theme saved');});
+  const refreshSaved=async(pick='')=>{if(!here())return;const next=(await tool('set_chat_theme',{chat})).saved;if(!here())return;saved=next;listSaved();$('#theme-saved').value=pick;pickSaved();};
+  const pickSaved=()=>{const t=saved.find(x=>x.name===$('#theme-saved').value);$('#theme-delete').hidden=!t;if(t)show(t.theme);else show(choices.current);touched.clear();whole=t?.name||null;};
+  $('#theme-saved').onchange=pickSaved;
+  $('#theme-save').onclick=()=>run(async()=>{const r=await tool('saved_themes',{action:'save',name:$('#theme-name').value,...toSave()});$('#theme-name').value='';await refreshSaved(r.name);toast(r.replaced?'Saved theme replaced':'Theme saved');});
   $('#theme-delete').onclick=()=>run(async()=>{const n=$('#theme-saved').value;if(!n||!confirm('Delete your saved theme “'+n+'”?'))return;await tool('saved_themes',{action:'delete',name:n});await refreshSaved();toast('Saved theme deleted');});
-  const send=pick=>run(async()=>{const args=pick();await tool('set_chat_theme',{chat,...args});if(here())$('#theme-dialog').close();toast(args.reset?'Theme reset for everyone':'Theme changed for everyone');await refreshChats();});
-  const edit=part=>()=>{if(whole){whole=null;for(const p of ['color','wallpaper','pattern'])touched.add(p);}touched.add(part);preview();};
+  const send=pick=>run(async()=>{const args=pick();if(!args.reset&&photo&&wallpaper.value==='photo')args.photo=(await uploadFile(chat,photo.file)).fileId;await tool('set_chat_theme',{chat,...args});if(here())$('#theme-dialog').close();toast(args.reset?'Theme reset for everyone':'Theme changed for everyone');await refreshChats();});
+  const edit=part=>()=>{touched.add(part);preview();};
   $('#theme-colors').onchange=edit('color');wallpaper.onchange=custom.oninput=edit('wallpaper');pattern.onchange=edit('pattern');
+  box.onchange=()=>run(async()=>{const file=box.files[0];photo=null;preview();if(!file)return;const made=await wallpaperPhoto(file);if(!here())return;photo=made;touched.add('wallpaper');preview();});
   // Everyone sees the change, so only the button sends: Enter in a field must not. In the name field it saves.
-  $('#theme-form').onkeydown=event=>{if(event.key!=='Enter'||event.target.tagName==='BUTTON')return;event.preventDefault();if(event.target.id==='theme-name')$('#theme-save').click();};
+  $('#theme-form').onkeydown=event=>{if(event.key!=='Enter'||event.isComposing||event.target.tagName==='BUTTON'||event.target.type==='file')return;event.preventDefault();if(event.target.id==='theme-name')$('#theme-save').click();};
   $('#theme-form').onsubmit=event=>{event.preventDefault();return send(changes);};
   $('#theme-reset').onclick=()=>send(()=>({reset:true}));
   $('#theme-form .dialog-close').onclick=()=>$('#theme-dialog').close();
@@ -671,15 +688,19 @@ $('#vl-list').addEventListener('click',guarded(async e=>{
   else if(action==='use'){const n=row.querySelector('.vl-speaker')?.value,v=vl.data.voices.find(x=>x.id===row.dataset.id);await tool('voice_settings',{voice:row.dataset.id+(v.speakers>1?'@'+(Number(n)||0):'')});toast('This voice will be used for voice notes');vl.key='';await vlLoad();loadVoiceInfo();}
   else if(action==='remove'){if(!confirm('Remove this voice from this computer? You can download it again later.'))return;await api('/api/voices/remove',{id:row.dataset.id});vl.key='';await vlLoad();}
 }));
+async function uploadFile(chat,file,mime=file.type){
+  const upload=await tool('create_media_upload',{chat,sizeBytes:file.size,mimeType:mime,filename:file.name});
+  for(let offset=0;offset<file.size;offset+=1024*1024){
+    const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.onerror=reject;reader.readAsDataURL(file.slice(offset,offset+1024*1024));});
+    await tool('upload_media_chunk',{fileId:upload.fileId,offset,base64:data});toast('Uploading: '+Math.min(100,Math.round((offset+1024*1024)/file.size*100))+'%');
+  }
+  return upload;
+}
 $('#file-input').addEventListener('change',guarded(async()=>{
   const file=$('#file-input').files[0];$('#file-input').value='';if(!file||!selected)return;
   const chat=selected,caption=$('#message-input').value;if(!confirm(`Send ${file.name} to ${name(chat)}?`))return;
   const mime=file.type||'application/octet-stream',category=mime.split('/')[0],kind=['image','video','audio'].includes(category)?category:'document';
-  const upload=await tool('create_media_upload',{chat,sizeBytes:file.size,mimeType:mime,filename:file.name});
-  for(let offset=0;offset<file.size;offset+=1024*1024){
-    const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.onerror=reject;reader.readAsDataURL(file.slice(offset,offset+1024*1024));});
-    await tool('upload_media_chunk',{fileId:upload.fileId,offset,base64:data});toast('Uploading attachment: '+Math.min(100,Math.round((offset+1024*1024)/file.size*100))+'%');
-  }
+  const upload=await uploadFile(chat,file,mime);
   await tool('send_media',{chat,fileId:upload.fileId,mimeType:mime,filename:file.name,kind,caption});if(selected===chat)$('#message-input').value='';toast('Attachment submitted');await refreshMessages(true);
 }));
 function download(blob,filename){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=filename.replace(/[\x00-\x1f/\\]/g,'_');a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}

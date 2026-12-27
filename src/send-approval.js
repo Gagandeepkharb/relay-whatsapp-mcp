@@ -65,6 +65,11 @@ async function describe(bridge, name, a) {
   if (name === 'send_event') show.text = [a.name, a.description, 'Starts ' + a.startTime, a.endTime && 'Ends ' + a.endTime].filter(Boolean).join('\n');
   if (name === 'react_message') show.text = a.emoji ? 'Reaction ' + a.emoji : 'Remove your reaction';
   if (name === 'set_chat_theme') { show.text = describeTheme(chooseTheme(a, { current: bridge.themeOf(a.chat), saved: bridge.store.kv(THEMES_KEY) || [] })); show.note = 'Everyone in this chat sees the new theme'; }
+  if (name === 'set_chat_theme' && a.photo) {
+    const entry = bridge.mediaFile?.(a.photo);
+    if (!entry?.path) throw new Error('Unknown photo');
+    show.file = { name: entry.filename, type: entry.mimeType, kind: 'image', bytes: entry.sizeBytes, sha256: await fileDigest(entry.path) };
+  }
   if (name === 'choose_option') show.text = 'Option: ' + a.option;
   if (name === 'forward_message') {
     const m = bridge.store.getMessage(a.chat, a.id);
@@ -100,7 +105,7 @@ export function cardText(card) {
   if (s.file) about.push('File: ' + oneLine(s.file.name) + ' (' + oneLine(s.file.type) + (s.file.bytes !== undefined ? ', ' + s.file.bytes.toLocaleString('en-US') + ' bytes' : '') + ').');
   if (s.note) about.push(s.note + '.');
   if (about.length) lines.push(about.join('\n'));
-  if (s.text !== undefined) lines.push((s.file ? 'Caption: ' : '') + '“' + s.text + '”');
+  if (s.text !== undefined) lines.push((s.file && card.tool === 'send_media' ? 'Caption: ' : '') + '“' + s.text + '”');
   lines.push('Accept sends it now, once. Decline cancels it. Expires in 5 minutes.');
   return lines.join('\n\n');
 }

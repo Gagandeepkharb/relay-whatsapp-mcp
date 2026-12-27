@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import QRCode from 'qrcode';
-import { readTheme, themeMessage } from './chat-themes.js';
+import { applyTheme, themeMessage } from './chat-themes.js';
 const LINK_MS=Number(process.env.RELAY_DEMO_LINK_MS)||6000;
 export class DemoWhatsApp extends EventEmitter {
   constructor(store,config) {
@@ -38,8 +38,8 @@ export class DemoWhatsApp extends EventEmitter {
     const m=this.insert(chat,content.text || content.caption || content.poll?.name || (content.audio&&(content.ptt?'🎙 Voice note':'🎵 Audio')) || (content.event&&'📅 '+content.event.name) || (content.contacts&&'👤 '+content.contacts.displayName) || '[attachment]',true);
     this.store.put('chats',{id:chat,preview:m.text,conversationTimestamp:m.timestamp});return {id:m.id,chat,key:m.key,status:'demo_submitted'};
   }
-  async setChatTheme(chat,theme) {
-    this.connected();const now=readTheme(themeMessage(theme).protocolMessage.chatThemeSetting,true);
+  async setChatTheme(chat,theme,photo) {
+    this.connected();const old=this.store.getChat(chat)?.theme,now=applyTheme(old,themeMessage(theme,{at:Math.max(Date.now(),(old?.at||0)+1),image:photo&&{directPath:'/demo'}}).protocolMessage.chatThemeSetting,true);
     this.store.put('chats',{id:chat,theme:now});this.store.event('chat.theme',chat,{theme:now});return {chat,id:randomUUID(),status:'demo_submitted'};
   }
   storeCall(chat,id,timestamp,info){const old=this.store.getMessage(chat,id);if(old)this.store.message({...old,call:{...old.call,...info},text:'📞 Incoming voice call · '+(info.outcome||'ended')});}

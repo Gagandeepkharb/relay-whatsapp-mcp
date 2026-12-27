@@ -49,8 +49,15 @@ test('dashboard logs in, renders chats, sends and edits, saves drafts, schedules
   put({color:'Red',background:{light:'#112233',dark:'#445566'},pattern:true});await reopen();change('#theme-colors input[value="Lime"]');sendTheme();await until(closed);
   assert.deepEqual((({color,background,pattern})=>({color,background,pattern}))(store.getChat(themed.id).theme),{color:'Lime',background:{light:'#112233',dark:'#445566'},pattern:true});
   // Someone's own photo is not replaced unless the owner picks a wallpaper.
-  put({color:'Red',unknown:['wallpaper']});await reopen();assert.equal($('#theme-wallpaper').value,'keep');sendTheme();await until(()=>/Choose a color/.test($('#theme-error').textContent),'Nothing chosen was sent');
-  await until(()=>!$('#theme-send').disabled);change('#theme-colors input[value="Lime"]');sendTheme();await until(()=>/cannot send again/.test($('#theme-error').textContent),'The photo was dropped');assert.equal(store.getChat(themed.id).theme.color,'Red');
+  put({color:'Red',photo:true});await reopen();assert.equal($('#theme-wallpaper').value,'keep');sendTheme();await until(()=>/Choose a color/.test($('#theme-error').textContent),'Nothing chosen was sent');
+  await until(()=>!$('#theme-send').disabled);change('#theme-colors input[value="Lime"]');sendTheme();await until(closed);assert.equal(store.getChat(themed.id).theme.color,'Lime');assert.equal(store.getChat(themed.id).theme.photo,true,'The photo was dropped');
+  // A saved theme keeps its own dark-mode color when another part is changed, and a deleted one is no longer picked.
+  store.kv('chat-themes',[{name:'Two',theme:{color:'Pink',background:{light:'#112233',dark:'#445566'},pattern:true}}]);await reopen();change('#theme-saved','Two');change('#theme-colors input[value="Lemon"]');sendTheme();await until(closed);
+  assert.deepEqual(store.getChat(themed.id).theme.background,{light:'#112233',dark:'#445566'});assert.equal(store.getChat(themed.id).theme.color,'Lemon');
+  await reopen();$('#theme-name').value='Copy';click('#theme-save');await until(()=>$('#theme-saved').value==='Copy'&&!$('#theme-send').disabled,'Not saved');assert.equal(store.kv('chat-themes')[1].theme.background.dark,'#445566');
+  click('#theme-delete');await until(()=>store.kv('chat-themes').length===1&&!$('#theme-send').disabled,'Not deleted');sendTheme();await until(()=>/Choose a color/.test($('#theme-error').textContent),'A deleted theme was sent');
+  {const e=new w.KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true,isComposing:true});$('#theme-name').value='half';$('#theme-name').dispatchEvent(e);assert.equal(e.defaultPrevented,false);}
+  change('#theme-wallpaper','photo');assert.equal($('#theme-photo').hidden,false);await until(()=>!$('#theme-send').disabled);sendTheme();await until(()=>/Choose a photo/.test($('#theme-error').textContent),'No photo was asked for');
   // Enter on a color doesn't send.
   {const e=new w.KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true});$('#theme-colors input').dispatchEvent(e);assert.equal(e.defaultPrevented,true);}
   await until(()=>!$('#theme-reset').disabled);click('#theme-reset');await until(()=>!$('#messages').classList.contains('themed')&&closed(),'Theme was not reset');

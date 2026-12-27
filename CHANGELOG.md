@@ -3,7 +3,7 @@
 ## Unreleased
 
 ### Added
-- **Chat themes, for everyone in the chat (69 → 71 tools).** `set_chat_theme` changes the bubble color, the background (WhatsApp's 36 colors, any other color, or plain), the wallpaper picture (WhatsApp's 62) and the pattern, one at a time or together, or puts the default back. `saved_themes` keeps your own named themes. The dashboard has a **Theme** button in each chat, shows the chat in its colors, and picks up themes that other people set. Your AI needs your approval to change a chat's theme, as with every send. This is experimental: WhatsApp is still rolling shared themes out, so older apps may not show one. Relay can't set a theme for you alone, which stays inside each WhatsApp app, or use your own photo as the wallpaper.
+- **Chat themes, for everyone in the chat (69 → 71 tools).** `set_chat_theme` changes the bubble color, the background (WhatsApp's 36 colors, any other color, or plain), the wallpaper picture (WhatsApp's 62, and 4 that move), your own photo, and the pattern, one at a time or together, or puts the default back. What you don't change stays as it is, also a photo that someone else chose. Your own photo is sent without its hidden data, such as where it was taken. `saved_themes` keeps your own named themes. The dashboard has a **Theme** button in each chat, shows the chat in its colors, and picks up themes that other people set. Your AI needs your approval to change a chat's theme, as with every send. This is experimental: WhatsApp is still rolling shared themes out, so older apps may not show one. Relay can't set a theme that only you see: phones keep those to themselves.
 
 ## 2.3.0 — 2026-12-26
 

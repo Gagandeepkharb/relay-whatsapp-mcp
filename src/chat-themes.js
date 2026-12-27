@@ -1,6 +1,7 @@
 // WhatsApp chat themes that everyone in the chat sees ("Everyone" on WhatsApp's own theme screen). WhatsApp carries them
-// as a message in the chat. A theme set for "You" only stays inside each app, so a linked device cannot set that one.
-// The names are WhatsApp's own; they are what its apps look up, so anything else would be ignored.
+// as a message in the chat. A theme set for "You" only is not one: phones keep it to themselves, so Relay cannot set that.
+// The names are WhatsApp's own; they are what its apps look up, so anything else would be ignored. The rules follow
+// Baileys' reading of WhatsApp for Android (WhiskeySockets/Baileys#3340).
 export const THEME_TYPE = 34; // ProtocolMessage.Type.CHAT_THEME_SETTING
 
 export const THEMES_KEY = 'chat-themes'; // the owner's saved themes, in the store
@@ -8,9 +9,12 @@ export const THEMES_KEY = 'chat-themes'; // the owner's saved themes, in the sto
 export const COLORS = ['Default', 'WhatsApp-Green', 'Pearl-Indigo', 'Tyrian-Purple', 'Sunset-Orange', 'Merino-Teal', 'Royal-Blue', 'Dark-Cerulean',
   'Charcoal-Green', 'Persian-Plum', 'Dune-Mono', 'Default-Blue', 'Default-Mono', 'Sky-Blue', 'Brown', 'Cream', 'Emerald', 'Lemon', 'Lime', 'Pink',
   'Red', 'Sunrise-Orange', 'Warm-Yellow'];
+// Phones only know these three as "<name>@Minimal".
+const MINIMAL = ['Default-Blue', 'Default-Mono', 'Sky-Blue'];
+const colorId = color => MINIMAL.includes(color) ? color + '@Minimal' : color;
 
 // WhatsApp calls these wallpaper_<name>_001.
-export const PICTURES = ['agave_cactus_orange_stucco_wall', 'airplane_palm_tree', 'beach_palm_trees', 'beach_top_view_bileffahi', 'black_sand_beach_hawaii',
+const STILL = ['agave_cactus_orange_stucco_wall', 'airplane_palm_tree', 'beach_palm_trees', 'beach_top_view_bileffahi', 'black_sand_beach_hawaii',
   'bloom', 'blue_gray', 'blue_stars_karol_g', 'burger_hotdog_floaties', 'buttes_in_monument_valley_arizona', 'charcoal_heart', 'chrome_cherry', 'chrome_metal',
   'clear_organic_resin_in_dark', 'clear_resin_sculpture', 'copper_blue', 'dark_iridescent_liquid', 'daytime_snow_covered_desert', 'disco_tomato', 'dusk',
   'fall_grand_teton_mountains_wyoming', 'fresh_rose', 'glossy_heart', 'glossy_star', 'green_meadow_on_hill', 'happy_new_year_2027', 'heart_and_bubble',
@@ -19,6 +23,8 @@ export const PICTURES = ['agave_cactus_orange_stucco_wall', 'airplane_palm_tree'
   'pink_ribbons_loveshackfancy', 'prism_cake', 'rhinestone_stickers', 'rock_joshua_tree_national_park', 'soft_grape', 'soft_lemon', 'space', 'star_shape_balloons',
   'sunrise_yosemite_national_park', 'sunset', 'sunset_icebergs_greenland', 'sunset_snowy_mountain_ridge_alaska', 'vermilion_cliffs_national_monument', 'violet',
   'winding_road_utah'];
+const MOVING = { moving_gradient: 'gradient', moving_iridescent: 'iridescent', moving_aurora: 'aurora', moving_lava_lamp: 'lavaLamp' };
+export const PICTURES = [...STILL, ...Object.keys(MOVING)];
 
 // WhatsApp's own solid backgrounds: [light mode, dark mode].
 export const BACKGROUNDS = {
@@ -46,7 +52,7 @@ function pick(list, wanted, what) {
 }
 
 // Whether the call changes something; with only a chat it lists the choices.
-export const changesTheme = a => Boolean(a?.reset || a?.color || a?.picture || a?.background || a?.theme || typeof a?.pattern === 'boolean');
+export const changesTheme = a => Boolean(a?.reset || a?.color || a?.picture || a?.background || a?.photo || a?.theme || typeof a?.pattern === 'boolean');
 
 const HEX = /^#?([0-9a-f]{6})$/i;
 function pickBackground(wanted) {
@@ -56,30 +62,39 @@ function pickBackground(wanted) {
   return { light, dark };
 }
 
-// The whole theme a call asks for. Anything left out stays as it is in the chat now, so "make the background teal" keeps
-// the bubble color. `saved` is the owner's own list of themes.
+// A theme is { color, and one wallpaper }. The wallpaper is a picture, a photo, a background with or without the pattern, or
+// just the pattern on WhatsApp's plain background. `color: 'other'`, `photo: true` and `other: true` stand for what someone else set
+// and Relay can't name. They are never sent: WhatsApp keeps whatever a theme message leaves out.
+const WALLPAPER = ['picture', 'photo', 'other', 'background', 'pattern'];
+const hasWallpaper = theme => WALLPAPER.some(k => theme?.[k] !== undefined);
+// `change` on top of `base`: a new wallpaper replaces the old one whole.
+function overlay(base, change) {
+  const from = base && !base.reset ? base : {}, drop = hasWallpaper(change), out = {};
+  for (const k of ['color', ...WALLPAPER]) if (from[k] !== undefined && !(drop && k !== 'color')) out[k] = from[k];
+  return { ...out, ...change };
+}
+
+// The theme a call asks for. Anything left out stays as it is in the chat now, so "make the background teal" keeps the
+// bubble color. `saved` is the owner's own list; a saved theme can be changed in the same call.
 export function chooseTheme(a, { current, saved = [] } = {}) {
-  const parts = a.color || a.picture || a.background || typeof a.pattern === 'boolean';
+  const parts = a.color || a.picture || a.background || a.photo || typeof a.pattern === 'boolean';
   if (a.reset && (parts || a.theme)) throw new Error('Use reset on its own.');
   if (a.reset) return { reset: true };
+  if ([a.picture, a.background, a.photo].filter(Boolean).length > 1) throw new Error('Choose one wallpaper: a picture, a background color or a photo, not both.');
+  let theme = overlay(current, {});
   if (a.theme) {
-    if (parts) throw new Error('Use a saved theme on its own, or give a color, background or picture instead.');
     const found = findSaved(saved, a.theme);
     if (!found) throw new Error('No saved theme is called "' + a.theme + '". ' + (saved.length ? 'Saved: ' + saved.map(s => s.name).join(', ') + '.' : 'None are saved yet; save one with saved_themes.'));
-    return found.theme;
+    theme = overlay(theme, found.theme);
   }
-  if (a.picture && a.background) throw new Error('Choose a picture or a background color, not both.');
-  const now = current && !current.reset ? current : {}, theme = { color: a.color ? pick(COLORS, a.color, 'theme color') : now.color || 'Default' };
-  // Someone's own photo, or something newer than Relay's lists: it can't be sent again, so never drop it without being asked.
-  if (now.unknown?.includes('wallpaper') && !a.picture && !a.background) throw new Error('This chat has a wallpaper Relay cannot send again (someone\'s own photo, or a new one). Give a background or picture as well, which replaces it for everyone.');
-  if (now.unknown?.includes('color') && !a.color) throw new Error('This chat has a bubble color Relay does not know. Give a color as well, which replaces it for everyone.');
-  const plain = a.background && words(a.background).join() === 'plain';
-  if (a.picture) theme.picture = pick(PICTURES, a.picture, 'theme picture');
-  else if (a.background) { if (!plain) theme.background = pickBackground(a.background); }
-  else if (now.picture) theme.picture = now.picture;
-  else if (now.background) theme.background = now.background;
-  if (theme.picture) { if (a.pattern) throw new Error('A picture has no pattern. Use the pattern with a plain or colored background.'); }
-  else theme.pattern = a.pattern ?? now.pattern ?? !theme.background;
+  if (a.color) theme.color = pick(COLORS, a.color, 'theme color');
+  if (a.picture) theme = overlay(theme, { picture: pick(PICTURES, a.picture, 'theme picture') });
+  else if (a.photo) theme = overlay(theme, { photo: a.photo });
+  else if (a.background) {
+    const plain = words(a.background).join() === 'plain';
+    theme = overlay(theme, { ...(plain ? {} : { background: pickBackground(a.background) }), pattern: a.pattern ?? theme.pattern ?? plain });
+  } else if (a.pattern !== undefined && !theme.picture && !theme.photo && !theme.other) theme.pattern = a.pattern;
+  if (a.pattern && theme.pattern === undefined) throw new Error('A picture or photo has no pattern. Use the pattern with a plain or colored background.');
   return theme;
 }
 
@@ -91,34 +106,53 @@ const backgroundName = b => Object.keys(BACKGROUNDS).find(n => BACKGROUNDS[n][0]
 // Everything that is sent, in words: the Send card shows this, and a send stops if it no longer matches.
 export function describeTheme(theme) {
   if (theme.reset) return 'Back to the default theme';
-  const b = theme.background, wallpaper = theme.picture ? label(theme.picture) + ' picture'
+  const b = theme.background, color = theme.color && theme.color !== 'other' ? label(theme.color) + ' bubbles' : 'bubble color stays as it is';
+  const wallpaper = theme.picture ? label(theme.picture) + ' picture' : theme.photo === true ? 'the photo stays as it is' : theme.photo ? 'your own photo'
+    : theme.other || theme.pattern === undefined ? 'wallpaper stays as it is'
     : (b ? (backgroundName(b) || 'Custom') + ' background (' + b.light + (b.dark === b.light ? '' : ', in dark mode ' + b.dark) + ')' : 'plain background') + (theme.pattern ? ' with WhatsApp\'s pattern' : ', no pattern');
-  return label(theme.color) + ' bubbles, ' + wallpaper;
+  return color + ', ' + wallpaper;
 }
+// A photo stays on WhatsApp's servers for a while only, and what Relay can't name can't be sent again.
+export const savable = theme => !theme.photo && !theme.other && theme.color !== 'other';
 
-const argb = (hex, alpha = 255) => alpha * 0x1000000 + parseInt(hex.slice(1), 16);
-const unargb = n => Number.isInteger(n) && n >>> 24 === 255 ? '#' + (n & 0xffffff).toString(16).padStart(6, '0').toUpperCase() : undefined;
-function wallpaperOf(theme) {
+const argb = hex => 0xff000000 + parseInt(hex.slice(1), 16);
+const unargb = n => Number.isInteger(n) ? '#' + (n & 0xffffff).toString(16).padStart(6, '0').toUpperCase() : undefined;
+function wallpaperOf(theme, image) {
+  if (MOVING[theme.picture]) return { animatedWallpaper: { animatedWallpaperId: MOVING[theme.picture] } };
   if (theme.picture) return { stockImage: { stockImageId: 'wallpaper_' + theme.picture + '_001' } };
-  if (!theme.background) return { defaultWallpaper: { isDoodleEnabled: Boolean(theme.pattern) } };
-  return { solidColor: { backgroundLightArgb: argb(theme.background.light), backgroundDarkArgb: argb(theme.background.dark), isDoodleEnabled: Boolean(theme.pattern),
-    ...(theme.pattern ? { doodleLightArgb: argb('#000000', 31), doodleDarkArgb: argb('#FFFFFF', 26) } : {}) } };
+  if (theme.photo && theme.photo !== true) { if (!image) throw new Error('The photo was not uploaded'); return { customImage: image }; }
+  if (theme.background) return { solidColor: { backgroundLightArgb: argb(theme.background.light), backgroundDarkArgb: argb(theme.background.dark), isDoodleEnabled: Boolean(theme.pattern) } };
+  return theme.pattern === undefined ? {} : { defaultWallpaper: { isDoodleEnabled: theme.pattern } };
 }
-export function themeMessage(theme, now = Date.now()) {
-  return { protocolMessage: { type: THEME_TYPE, chatThemeSetting: { settingTimestampMs: now, ...(theme.reset ? { clearTheme: true } : { colorSchemeId: theme.color, ...wallpaperOf(theme) }) } } };
+// `image` is the uploaded photo: { directPath, mediaKey, fileEncSha256, fileSha256 }.
+export function themeMessage(theme, { at = Date.now(), image } = {}) {
+  const color = theme.color && theme.color !== 'other' ? { colorSchemeId: colorId(theme.color) } : {};
+  return { protocolMessage: { type: THEME_TYPE, chatThemeSetting: { settingTimestampMs: at, ...(theme.reset ? { clearTheme: true } : { ...color, ...wallpaperOf(theme, image) }) } } };
 }
 
-// A theme setting from WhatsApp, as Relay keeps it with the chat. Another person's app wrote it, so only names on WhatsApp's
-// own lists are kept: anything else would be their text in front of the AI. What Relay can't name is marked in `unknown`.
-// `reset` stays as a record, so an older message that arrives late can't bring a theme back. A time in the future counts
-// as now; otherwise one wrong clock would block every later change.
-export function readTheme(setting, fromMe, { now = Date.now(), sentAt = 0 } = {}) {
-  const at = Math.min(Number(setting?.settingTimestampMs) || sentAt || 0, now), by = fromMe ? 'you' : 'contact';
-  if (!setting || setting.clearTheme) return { reset: true, at, by };
-  const color = setting.colorSchemeId ? COLORS.find(c => c === String(setting.colorSchemeId).replace(/@(Tonal|Minimal)$/, '')) : 'Default';
-  const stock = setting.stockImage?.stockImageId, picture = stock && PICTURES.find(p => 'wallpaper_' + p + '_001' === stock), solid = setting.solidColor;
-  const light = unargb(solid?.backgroundLightArgb), dark = unargb(solid?.backgroundDarkArgb), one = light || dark;
-  const other = !picture && (stock || setting.customImage || setting.animatedWallpaper || (solid && !one)), unknown = [!color && 'color', other && 'wallpaper'].filter(Boolean);
-  return { ...(color ? { color } : {}), ...(picture ? { picture } : one ? { background: { light: light || one, dark: dark || one } } : {}),
-    ...(unknown.length ? { unknown } : {}), ...(picture || other ? {} : { pattern: Boolean((solid || setting.defaultWallpaper)?.isDoodleEnabled) }), at, by };
+// Another person's app wrote this, so only names on WhatsApp's own lists are kept: anything else would be their text in front
+// of the AI.
+function readColor(id) {
+  const [, base, look = ''] = String(id).match(/^([A-Za-z-]{1,40})((?:@Tonal)?(?:@Minimal)?)$/) || [];
+  if (!COLORS.includes(base)) return 'other';
+  return look === '@Minimal' && MINIMAL.includes(base) ? base : base + look;
+}
+function readWallpaper(s) {
+  const solid = s.solidColor, light = unargb(solid?.backgroundLightArgb), dark = unargb(solid?.backgroundDarkArgb), pattern = w => ({ pattern: w.isDoodleEnabled !== false });
+  if (s.defaultWallpaper) return pattern(s.defaultWallpaper);
+  if (light && dark) return { background: { light, dark }, ...pattern(solid) };
+  if (s.customImage) return { photo: true };
+  const picture = s.stockImage ? STILL.find(p => 'wallpaper_' + p + '_001' === s.stockImage.stockImageId) : s.animatedWallpaper && Object.keys(MOVING).find(k => MOVING[k] === s.animatedWallpaper.animatedWallpaperId);
+  return picture ? { picture } : solid || s.stockImage || s.animatedWallpaper ? { other: true } : {};
+}
+// The chat's theme after a theme message, or null when phones would ignore the message: it has no time, it is dated over
+// five minutes ahead, it is older than the last change, or it changes nothing. A reset stays as a record, so an
+// older message that arrives late can't bring a theme back.
+export function applyTheme(old, setting, fromMe, now = Date.now()) {
+  const at = Number(setting?.settingTimestampMs) || 0;
+  if (!at || at > now + 5 * 60 * 1000 || at < (old?.at || 0)) return null;
+  const by = fromMe ? 'you' : 'contact';
+  if (setting.clearTheme) return { reset: true, at, by };
+  const change = { ...(setting.colorSchemeId ? { color: readColor(setting.colorSchemeId) } : {}), ...readWallpaper(setting) };
+  return Object.keys(change).length ? { ...overlay(old, change), at, by } : null;
 }

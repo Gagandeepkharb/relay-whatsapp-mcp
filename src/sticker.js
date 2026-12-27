@@ -19,6 +19,31 @@ function run(command, args, timeout = 120000) {
   });
 }
 
+// A photo for a chat's wallpaper: everyone in the chat gets it, so nothing hidden in the file (place, camera, time) may go along.
+// A JPEG without such data, like the ones the dashboard makes, is used as it is; anything else is made anew with ffmpeg.
+export async function wallpaperJpeg(path, { ffmpeg = 'ffmpeg', dir }) {
+  const bytes = readFileSync(path);
+  if (cleanJpeg(bytes)) return bytes;
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const out = resolve(dir, randomUUID() + '.jpg');
+  try {
+    await run(ffmpeg, ['-v', 'error', '-nostdin', '-y', '-i', path, '-frames:v', '1', '-vf', "scale=w='min(2560,iw)':h='min(2560,ih)':force_original_aspect_ratio=decrease", '-map_metadata', '-1', '-pix_fmt', 'yuvj420p', '-q:v', '3', out])
+      .catch(e => { throw new Error(/^ffmpeg is needed/.test(e.message) ? 'ffmpeg is needed to prepare that photo. Install ffmpeg, or choose the photo under Theme on Relay\'s dashboard.' : 'That file could not be read as a photo.'); });
+    return readFileSync(out);
+  } finally { rmSync(out, { force: true }); }
+}
+// Whether every part before the picture data is one that a JPEG needs (no EXIF, XMP or comments), and the file isn't oversized.
+export function cleanJpeg(b) {
+  if (b.length > 5 * 1024 * 1024 || b[0] !== 0xff || b[1] !== 0xd8) return false;
+  for (let i = 2; i + 4 <= b.length; i += 2 + b.readUInt16BE(i + 2)) {
+    if (b[i] !== 0xff) return false;
+    const kind = b[i + 1];
+    if (kind === 0xda) return true;
+    if (kind === 0xfe || (kind > 0xe0 && kind <= 0xef && kind !== 0xe2)) return false; // 0xe0 is JFIF and 0xe2 the color profile
+  }
+  return false;
+}
+
 // input: a Buffer or the path of a private upload Relay owns. Returns a WebP Buffer.
 export async function makeSticker(input, { mimeType, ffmpeg = 'ffmpeg', dir }) {
   if (mimeType === 'image/webp') return Buffer.isBuffer(input) ? input : readFileSync(input);
