@@ -14,6 +14,8 @@ import urllib.parse
 ROOT=Path(__file__).resolve().parent.parent
 FFMPEG=os.environ.get('FFMPEG_PATH') or shutil.which('ffmpeg') or str(Path.home()/'.local/bin/ffmpeg')
 FFPROBE=os.environ.get('FFPROBE_PATH') or shutil.which('ffprobe') or str(Path.home()/'.local/bin/ffprobe')
+# Only real pictures, sound and video: a playlist could make ffmpeg open other files. Same list as src/media-formats.js.
+SAFE_INPUT=['-format_whitelist','image2,jpeg_pipe,png_pipe,webp_pipe,webp,webp_anim,bmp_pipe,tiff_pipe,gif,apng,mov,matroska,avi,asf,flv,mpeg,mpegts,ogg,mp3,wav,w64,flac,aac,aiff,amr,amrnb,amrwb,caf']
 MODEL=Path(os.environ.get('WHISPER_MODEL_PATH',str(ROOT/'.media-models/whisper-tiny')))
 OLLAMA=os.environ.get('OLLAMA_URL','http://127.0.0.1:11434').rstrip('/')
 if urllib.parse.urlparse(OLLAMA).hostname not in ('127.0.0.1','localhost','::1'):
@@ -49,7 +51,7 @@ def command(args,timeout=3600):
     return completed.stdout
 
 def probe(path):
-    return json.loads(command([FFPROBE,'-v','error','-show_format','-show_streams','-of','json',str(path)],60))
+    return json.loads(command([FFPROBE,'-v','error',*SAFE_INPUT,'-show_format','-show_streams','-of','json',str(path)],60))
 
 def transcript(path,req):
     if not (MODEL/'model.bin').is_file():raise RuntimeError('The local transcription model is missing. Run Enable Media Analysis.command.')
@@ -170,7 +172,7 @@ def process(req):
         result.update({'durationSeconds':duration,'startSeconds':start,'processedSeconds':span})
         has_audio=any(s.get('codec_type')=='audio' for s in info.get('streams',[]))
         if mode in ('transcribe','analyze') and has_audio:
-            audio=work/'audio.wav';args=[FFMPEG,'-v','error','-nostdin','-y','-ss',str(start),'-i',str(path)]
+            audio=work/'audio.wav';args=[FFMPEG,'-v','error','-nostdin','-y','-ss',str(start),*SAFE_INPUT,'-i',str(path)]
             if span:args+=['-t',str(span)]
             command(args+['-vn','-ar','16000','-ac','1',str(audio)])
             try:result['text'],result['language']=transcript(audio,req)
@@ -183,7 +185,7 @@ def process(req):
             count=req.get('maxFrames',6);paths=[];frames=[]
             for index in range(count):
                 seconds=start+span*(index+.5)/count;frame=work/('frame-%03d.jpg'%index)
-                command([FFMPEG,'-v','error','-nostdin','-y','-ss',str(seconds),'-i',str(path),'-frames:v','1','-vf',"scale='min(1024,iw)':-2",str(frame)],180)
+                command([FFMPEG,'-v','error','-nostdin','-y','-ss',str(seconds),*SAFE_INPUT,'-i',str(path),'-frames:v','1','-vf',"scale='min(1024,iw)':-2",str(frame)],180)
                 if frame.exists():paths.append(frame);frames.append({'seconds':round(seconds,3),'base64':base64.b64encode(frame.read_bytes()).decode()})
             result['frames']=frames;result['warnings'].append('Frames sample the selected time range; events between frames may be missed.')
             if mode=='analyze' and paths:
