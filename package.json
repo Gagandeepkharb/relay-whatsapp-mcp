@@ -31,6 +31,7 @@
   "files": [
     "bin/",
     "src/*.js",
+    "src/node-versions.json",
     "public/",
     "setup.mjs",
     "scripts/child-watchdog.mjs",
