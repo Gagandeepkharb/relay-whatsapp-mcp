@@ -12,7 +12,8 @@ name: Release
 
 # Automatic Node.js updates: the same daily job then checks nodejs.org for new versions of the supported lines
 # (scripts/node-update.mjs) and releases a patch version the same way, tested with the new default. Only one of the two is
-# released per day, Baileys first, so a Node.js problem never holds back a WhatsApp fix. A whole new line opens an issue.
+# released per day, Baileys first, so a Node.js problem never holds back a WhatsApp fix. A whole new LTS line is
+# released by itself too; if its tests fail, an issue is opened and the line in use still gets its own updates.
 
 on:
   push:
@@ -113,14 +114,6 @@ jobs:
           echo "update=$(node -p "JSON.parse(process.argv[1]).update" "$result")" >> "$GITHUB_OUTPUT"
           echo "line=$(node -p "JSON.parse(process.argv[1]).newLine || ''" "$result")" >> "$GITHUB_OUTPUT"
 
-      - name: New Node.js line, needs a person
-        if: steps.node.outputs.line != ''
-        run: |
-          title="Node.js ${{ steps.node.outputs.line }} is now an LTS line (Relay's default was not changed automatically)"
-          if [ -z "$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[].number')" ]; then
-            gh issue create --title "$title" --body "To accept it: run \`node scripts/node-update.mjs apply --line ${{ steps.node.outputs.line }}\`, update the image in Dockerfile and Dockerfile.glama, test, then release."
-          fi
-
       - name: Update Node.js and bump Relay's patch version
         id: apply_node
         if: steps.node.outputs.update == 'true'
@@ -142,32 +135,62 @@ jobs:
         continue-on-error: true
         run: |
           node --version
+          docker manifest inspect "$(sed -n 's/^FROM //p' Dockerfile | head -1)" > /dev/null
           npm ci
           npm run lint
           npm test
 
       - name: Tests failed with the new Node.js, open an issue
         if: steps.tests_node.outcome == 'failure'
+        env:
+          LINE: ${{ steps.node.outputs.line }}
         run: |
-          title="Node.js update breaks Relay's tests (not released): ${{ steps.apply_node.outputs.summary }}"
+          title="Node.js update breaks Relay's tests (not released): ${LINE:+new line }${LINE:-${{ steps.apply_node.outputs.summary }}}"
           if [ -z "$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[].number')" ]; then
             gh issue create --title "$title" --body "Lint or tests failed, so nothing was released. Log: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           fi
-          exit 1
+          [ -n "$LINE" ] || exit 1
+
+      # A new line that doesn't work yet must not hold back fixes for the line in use.
+      - name: Stay on the Node.js line in use
+        id: stay
+        if: steps.tests_node.outcome == 'failure' && steps.node.outputs.line != ''
+        run: |
+          git checkout -- .
+          if result="$(node scripts/node-update.mjs apply --stay)"; then
+            echo "$result"
+            echo "relay=$(node -p "JSON.parse(process.argv[1]).relay" "$result")" >> "$GITHUB_OUTPUT"
+            echo "summary=$(node -p "JSON.parse(process.argv[1]).summary" "$result")" >> "$GITHUB_OUTPUT"
+            npm install --package-lock-only --no-audit --no-fund
+          fi
+
+      - uses: actions/setup-node@v7
+        if: steps.stay.outputs.relay != ''
+        with:
+          node-version-file: .node-version
+
+      - name: Lint and tests on the line in use
+        id: tests_stay
+        if: steps.stay.outputs.relay != ''
+        run: |
+          node --version
+          npm ci
+          npm run lint
+          npm test
 
       - name: Commit, tag and push
         id: release
-        if: steps.tests.outcome == 'success' || steps.tests_node.outcome == 'success'
+        if: steps.tests.outcome == 'success' || steps.tests_node.outcome == 'success' || steps.tests_stay.outcome == 'success'
         env:
-          WHAT: ${{ steps.tests.outcome == 'success' && format('Baileys {0} → {1}', steps.check.outputs.current, steps.check.outputs.latest) || format('Node.js {0}', steps.apply_node.outputs.summary) }}
+          WHAT: ${{ steps.tests.outcome == 'success' && format('Baileys {0} → {1}', steps.check.outputs.current, steps.check.outputs.latest) || format('Node.js {0}', steps.stay.outputs.summary || steps.apply_node.outputs.summary) }}
         run: |
-          tag="v${{ steps.apply.outputs.relay || steps.apply_node.outputs.relay }}"
+          tag="v${{ steps.apply.outputs.relay || steps.stay.outputs.relay || steps.apply_node.outputs.relay }}"
           if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
             echo "Tag $tag already exists; not releasing again."; exit 1
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add package.json package-lock.json server.json CHANGELOG.md .node-version src/node-versions.json
+          git add package.json package-lock.json server.json CHANGELOG.md .node-version src/node-versions.json Dockerfile Dockerfile.glama
           git commit -m "Release ${tag#v}: $WHAT (automatic)"
           git tag "$tag"
           git push origin HEAD "$tag"
