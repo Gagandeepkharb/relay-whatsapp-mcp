@@ -2,12 +2,12 @@
 // Automatic Node.js updates, used by the daily job in .github/workflows/release.yml.
 //
 //   node scripts/node-update.mjs check   prints JSON: {update, default, changes, newLine, versions}
-//   node scripts/node-update.mjs apply   writes the new versions, bumps Relay's patch version and adds a changelog entry
+//   node scripts/node-update.mjs apply   [--stay] writes the new versions, bumps Relay's patch version and adds a changelog entry
 //
 // Relay is tested with every long-term-support (LTS) line of Node.js from 22 that still gets fixes. The default is the
 // newest version of one of those lines; .node-version and src/node-versions.json hold it, and builds and releases use it.
-// A whole new LTS line (26 to 27, for example) can change how Relay runs, so it is reported as `newLine` and left for a
-// person: the workflow opens an issue. To accept it, run: node scripts/node-update.mjs apply --line 27
+// A whole new LTS line (26 to 27, for example) becomes the default by itself too, once all tests pass on it. If they
+// don't, the workflow opens an issue and runs `apply --stay`, so the line in use still gets its own fixes.
 import { readFileSync, writeFileSync, realpathSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,7 +19,7 @@ const FIRST_LINE = 22;
 const VERSION = /^v?(\d+)\.(\d+)\.(\d+)$/, DATE = /^\d{4}-\d\d-\d\d$/;
 
 // `index` is https://nodejs.org/dist/index.json; `schedule` is schedule.json of github.com/nodejs/Release.
-export function check(current, index, schedule, { today = new Date().toISOString().slice(0, 10), line } = {}) {
+export function check(current, index, schedule, { today = new Date().toISOString().slice(0, 10), stay = false } = {}) {
   const lines = {};
   for (const [name, s] of Object.entries(schedule)) {
     const major = Number(name.replace(/^v/, ''));
@@ -31,13 +31,13 @@ export function check(current, index, schedule, { today = new Date().toISOString
   }
   const majors = Object.keys(lines).map(Number), newest = Math.max(...majors), now = Number(current.default.split('.')[0]);
   if (!majors.length) throw new Error('nodejs.org listed no supported Node.js version.');
-  if (line !== undefined && !lines[line]) throw new Error('Node.js ' + line + ' is not a supported LTS line.');
-  const chosen = line ?? now;
-  if (!lines[chosen]) throw new Error(`Node.js ${chosen}, Relay's default, no longer gets fixes. Choose the next line: node scripts/node-update.mjs apply --line ${newest}`);
+  if (stay && !lines[now]) throw new Error(`Node.js ${now}, Relay's default, no longer gets fixes, so Relay cannot stay on it.`);
+  const chosen = stay || newest < now ? now : newest;
+  if (!lines[chosen]) throw new Error(`Node.js ${chosen}, Relay's default, is not on nodejs.org's list of supported versions.`);
   const versions = { default: lines[chosen].latest, lines };
-  const changes = majors.filter(m => m <= chosen || m === line).filter(m => current.lines[m]?.latest !== lines[m].latest).map(m => ({ line: m, from: current.lines[m]?.latest || null, to: lines[m].latest }));
-  const newLine = newest > chosen ? newest : null;
-  if (newLine) for (const m of majors) if (m > chosen) delete lines[m]; // not tested yet, so not listed as supported
+  const changes = majors.filter(m => m <= chosen).filter(m => current.lines[m]?.latest !== lines[m].latest).map(m => ({ line: m, from: current.lines[m]?.latest || null, to: lines[m].latest }));
+  const newLine = chosen > now ? chosen : null;
+  for (const m of majors) if (m > chosen) delete lines[m]; // its tests failed, so it is not listed as supported
   return { update: changes.length > 0 || versions.default !== current.default, default: versions.default, changes, newLine, versions };
 }
 
@@ -46,6 +46,7 @@ export function apply(result) {
   const relay = bumpRelay(`- **Node.js updated:** ${text}. Builds, tests and releases now use ${result.default} by default, and Relay recommends it when it finds an older one. Released automatically after all tests passed; nothing else changed.`);
   writeFileSync(FILE, JSON.stringify(result.versions, null, 2) + '\n');
   writeFileSync(resolve(ROOT, '.node-version'), result.default + '\n');
+  for (const file of ['Dockerfile', 'Dockerfile.glama'].map(f => resolve(ROOT, f))) writeFileSync(file, readFileSync(file, 'utf8').replace(/^FROM node:\d+-/gm, `FROM node:${result.default.split('.')[0]}-`));
   return { relay, default: result.default, summary: text };
 }
 
@@ -56,10 +57,10 @@ async function load(url) {
 }
 
 if (process.argv[1] && realpathSync(resolve(process.argv[1])) === realpathSync(fileURLToPath(import.meta.url))) {
-  const [command, flag, value] = process.argv.slice(2);
-  if (command !== 'check' && command !== 'apply') { console.error('Usage: node scripts/node-update.mjs check | apply [--line <major>]'); process.exit(1); }
+  const [command, flag] = process.argv.slice(2);
+  if (command !== 'check' && command !== 'apply') { console.error('Usage: node scripts/node-update.mjs check | apply [--stay]'); process.exit(1); }
   const [index, schedule] = await Promise.all([load('https://nodejs.org/dist/index.json'), load('https://raw.githubusercontent.com/nodejs/Release/main/schedule.json')]);
-  const result = check(JSON.parse(readFileSync(FILE, 'utf8')), index, schedule, flag === '--line' ? { line: Number(value) } : {});
+  const result = check(JSON.parse(readFileSync(FILE, 'utf8')), index, schedule, { stay: flag === '--stay' });
   if (command === 'check') console.log(JSON.stringify(result));
   else if (!result.update) { console.error('Node.js is already up to date.'); process.exitCode = 1; }
   else console.log(JSON.stringify(apply(result)));
