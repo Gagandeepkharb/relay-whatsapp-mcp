@@ -43,6 +43,16 @@ test('dashboard logs in, renders chats, sends and edits, saves drafts, schedules
   change('#theme-wallpaper','custom');$('#theme-custom').value='#ff8800';sendTheme();await until(closed,'Own color was not sent');assert.equal(store.list('chats').find(c=>c.theme).theme.background.light,'#FF8800');
   click('#chat-theme');await until(()=>$('#theme-dialog').open);assert.equal($('#theme-wallpaper').value,'custom');assert.equal($('#theme-custom').value,'#ff8800');
   change('#theme-saved','<i>Night</i>');assert.equal($('#theme-wallpaper').value,'color:Charcoal');click('#theme-delete');await until(()=>$('#theme-saved').options.length===1,'Saved theme was not deleted');
+  await until(()=>!$('#theme-reset').disabled);$('#theme-dialog').close();
+  const themed=store.list('chats').find(c=>c.theme),put=theme=>store.put('chats',{id:themed.id,theme:{at:1,by:'contact',...theme}}),reopen=async()=>{click('#chat-theme');await until(()=>$('#theme-dialog').open,'Picker did not open');};
+  // Parts that weren't touched stay exactly as they were.
+  put({color:'Red',background:{light:'#112233',dark:'#445566'},pattern:true});await reopen();change('#theme-colors input[value="Lime"]');sendTheme();await until(closed);
+  assert.deepEqual((({color,background,pattern})=>({color,background,pattern}))(store.getChat(themed.id).theme),{color:'Lime',background:{light:'#112233',dark:'#445566'},pattern:true});
+  // Someone's own photo is not replaced unless the owner picks a wallpaper.
+  put({color:'Red',unknown:['wallpaper']});await reopen();assert.equal($('#theme-wallpaper').value,'keep');sendTheme();await until(()=>/Choose a color/.test($('#theme-error').textContent),'Nothing chosen was sent');
+  await until(()=>!$('#theme-send').disabled);change('#theme-colors input[value="Lime"]');sendTheme();await until(()=>/cannot send again/.test($('#theme-error').textContent),'The photo was dropped');assert.equal(store.getChat(themed.id).theme.color,'Red');
+  // Enter on a color doesn't send.
+  {const e=new w.KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true});$('#theme-colors input').dispatchEvent(e);assert.equal(e.defaultPrevented,true);}
   await until(()=>!$('#theme-reset').disabled);click('#theme-reset');await until(()=>!$('#messages').classList.contains('themed')&&closed(),'Theme was not reset');
   click('#quick-replies');
   await until(()=>$('#quick-dialog').open,'Quick replies did not open');

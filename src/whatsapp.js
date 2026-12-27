@@ -272,7 +272,7 @@ export class WhatsApp extends EventEmitter {
     }
     if(body.protocolMessage) {
       const p=body.protocolMessage;
-      if(p.chatThemeSetting){this.noteTheme(chat,p.chatThemeSetting,!!m.key.fromMe,live);return;}
+      if(p.chatThemeSetting){this.noteTheme(chat,p.chatThemeSetting,!!m.key.fromMe,live,(Number(m.messageTimestamp)||0)*1000);return;}
       if(p.type===0 && p.key?.id){const old=this.store.getMessage(chat,p.key.id);if(old)this.store.message({...old,deleted:true});this.store.event('message.delete',chat,{id:p.key.id});}
       return;
     }
@@ -393,8 +393,8 @@ export class WhatsApp extends EventEmitter {
   labelLinks() { return this.store.kv('label-links') || {}; }
   // The phone's app: "smba"/"smbi" is WhatsApp Business (Android/iPhone); labels exist only there.
   business() { const p=this.sock?.authState?.creds?.platform;return p?String(p).startsWith('smb'):undefined; }
-  noteTheme(chat,setting,fromMe,live) {
-    const theme=readTheme(setting,fromMe);
+  noteTheme(chat,setting,fromMe,live,sentAt) {
+    const theme=readTheme(setting,fromMe,{sentAt});
     if(theme.at<(this.store.getChat(chat)?.theme?.at || 0))return; // an older change that arrived late
     this.store.put('chats',{id:chat,theme});if(live)this.store.event('chat.theme',chat,{theme});
   }

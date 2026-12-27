@@ -177,6 +177,7 @@ export class Store extends EventEmitter {
         const newer = ts(a) > ts(b) ? a : b;
         const merged = { ...a, ...(b || {}), id: to, name: b?.name || a.name, unreadCount: (Number(a.unreadCount) || 0) + (Number(b?.unreadCount) || 0) };
         if (newer) { merged.conversationTimestamp = ts(newer) || undefined; if (newer.preview !== undefined) merged.preview = newer.preview; }
+        if ((a.theme?.at || 0) > (b?.theme?.at || 0)) merged.theme = a.theme;
         this.db.prepare('INSERT OR REPLACE INTO chats(id,data) VALUES(?,?)').run(this.h(to), this.seal(merged, 'chats'));
         this.db.prepare('DELETE FROM chats WHERE id=?').run(this.h(from));
       }

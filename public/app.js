@@ -443,9 +443,12 @@ function themeOn(element,theme){
   element.classList.toggle('themed',Boolean(paper));element.classList.toggle('dark-paper',Boolean(back)&&themeInk(back)==='#fff');
 }
 function paintTheme(){themeOn($('#messages'),chats.find(c=>c.id===selected)?.theme);}
+let themeSession=0;
 async function openTheme(){
   if(!selected)return;
-  const chat=selected,choices=await tool('set_chat_theme',{chat});if(selected!==chat)return;
+  const session=++themeSession,chat=selected,owner=profile,here=()=>session===themeSession&&selected===chat&&profile===owner;
+  const choices=await tool('set_chat_theme',{chat});if(!here())return;
+  const touched=new Set();let whole=null; // what the owner changed here; or the saved theme they picked
   const wallpaper=$('#theme-wallpaper'),custom=$('#theme-custom'),pattern=$('#theme-pattern'),group=(title,options)=>{const g=document.createElement('optgroup');g.label=title;g.append(...options);return g;};
   $('#theme-note').textContent='Everyone in “'+name(chat)+'” sees the new theme, and WhatsApp tells them it changed. Older versions of WhatsApp may not show it.';
   $('#theme-error').textContent='';$('#theme-name').value='';
@@ -455,41 +458,54 @@ async function openTheme(){
     wrap.title=text;dot.style.background=THEME_COLORS[themeColor(text)]?.[0]||'#ccc';wrap.append(input,dot);return wrap;
   }));
   wallpaper.replaceChildren(new Option('Plain','plain'),new Option('My own color…','custom'),group('Colors',Object.keys(choices.backgrounds).map(n=>new Option(n,'color:'+n))),group('WhatsApp pictures',choices.pictures.map(n=>new Option(n,'picture:'+n))));
-  // What the controls say now, as tool arguments and as a theme to preview.
+  // What the controls say now, as tool arguments.
   const chosen=()=>{
     const [kind,value]=wallpaper.value.split(/:(.*)/s),args={color:$('#theme-colors input:checked')?.value||'Default'};
-    if(kind==='picture')args.picture=value;else{args.background=kind==='color'?value:kind==='custom'?custom.value:'plain';args.pattern=pattern.checked;}
+    if(kind==='keep')return args;if(kind==='picture')args.picture=value;else{args.background=kind==='color'?value:kind==='custom'?custom.value:'plain';args.pattern=pattern.checked;}
     return args;
+  };
+  // Only what changed is sent, so the rest of the theme stays exactly as it is.
+  const changes=()=>{
+    if(whole)return {theme:whole};
+    const a=chosen(),out={};
+    if(touched.has('color'))out.color=a.color;
+    if(touched.has('wallpaper')){if(a.picture)out.picture=a.picture;else if(a.background)out.background=a.background;}
+    if(a.pattern!==undefined&&(touched.has('pattern')||out.background))out.pattern=a.pattern;
+    if(!Object.keys(out).length)throw new Error('Choose a color, a wallpaper or a saved theme first.');
+    return out;
   };
   const preview=()=>{
     const a=chosen(),light=a.background?.startsWith('#')?a.background:choices.backgrounds[a.background];
-    custom.hidden=wallpaper.value!=='custom';$('#theme-pattern-row').hidden=Boolean(a.picture);$('#theme-picture-note').hidden=!a.picture;
+    custom.hidden=wallpaper.value!=='custom';$('#theme-pattern-row').hidden=!a.background;$('#theme-picture-note').hidden=!a.picture;
     themeOn($('#theme-preview'),{color:a.color,...(light?{background:{light}}:{})});
   };
   const show=theme=>{
-    const known=theme&&!theme.reset?theme:{},color=[...$('#theme-colors').querySelectorAll('input')].find(i=>themeKey(i.value)===themeKey(known.color))||$('#theme-colors input');
-    color.checked=true;
+    const known=theme&&!theme.reset?theme:{},color=[...$('#theme-colors').querySelectorAll('input')].find(i=>themeKey(i.value)===themeKey(known.color||'Default'));
+    for(const i of $('#theme-colors').querySelectorAll('input'))i.checked=i===color&&!known.unknown?.includes('color');
+    wallpaper.querySelector('option[value=keep]')?.remove();if(known.unknown?.includes('wallpaper'))wallpaper.prepend(new Option('A photo or picture Relay can’t show','keep'));
     const picture=known.picture&&choices.pictures.find(n=>themeKey(n)===themeKey(known.picture)),back=known.background,named=back&&Object.keys(choices.backgrounds).find(n=>choices.backgrounds[n]===back.light&&back.dark!==back.light);
     if(back&&!named)custom.value=back.light.toLowerCase();
-    wallpaper.value=picture?'picture:'+picture:named?'color:'+named:back?'custom':'plain';pattern.checked=known.pattern??true;preview();
+    wallpaper.value=known.unknown?.includes('wallpaper')?'keep':picture?'picture:'+picture:named?'color:'+named:back?'custom':'plain';pattern.checked=known.pattern??true;preview();
   };
+  const savable=()=>{const a=chosen();if(!$('#theme-colors input:checked')||(!a.picture&&!a.background))throw new Error('Choose a color and a wallpaper to save.');return a;};
   let saved=choices.saved;
   const listSaved=()=>{$('#theme-saved').replaceChildren(new Option(saved.length?'Choose a saved theme…':'None saved yet',''),...saved.map(t=>new Option(t.name,t.name)));$('#theme-saved').disabled=!saved.length;$('#theme-delete').hidden=true;};
-  const run=async work=>{
-    const buttons=[...$('#theme-form').querySelectorAll('button:not(.dialog-close)')];buttons.forEach(b=>{b.disabled=true;});$('#theme-error').textContent='';
-    try{await work();}catch(error){$('#theme-error').textContent=error.message;}finally{buttons.forEach(b=>{b.disabled=false;});}
-  };
-  const refreshSaved=async pick=>{const next=(await tool('set_chat_theme',{chat})).saved;if(selected!==chat)return;saved=next;listSaved();if(pick){$('#theme-saved').value=pick;$('#theme-delete').hidden=false;}};
-  $('#theme-saved').onchange=()=>{const t=saved.find(x=>x.name===$('#theme-saved').value);$('#theme-delete').hidden=!t;if(t)show(t.theme);};
-  $('#theme-save').onclick=()=>run(async()=>{const r=await tool('saved_themes',{action:'save',name:$('#theme-name').value,...chosen()});$('#theme-name').value='';await refreshSaved(r.name);toast(r.replaced?'Saved theme replaced':'Theme saved');});
+  const buttons=[...$('#theme-form').querySelectorAll('button:not(.dialog-close)')],enable=on=>buttons.forEach(b=>{b.disabled=!on;});
+  // An answer that arrives after the owner moved on must not touch the dialog of another chat.
+  const run=async work=>{enable(false);$('#theme-error').textContent='';try{await work();}catch(error){if(here())$('#theme-error').textContent=error.message;else toast(error.message);}finally{if(here())enable(true);}};
+  const refreshSaved=async pick=>{if(!here())return;const next=(await tool('set_chat_theme',{chat})).saved;if(!here())return;saved=next;listSaved();if(pick){$('#theme-saved').value=pick;$('#theme-delete').hidden=false;}};
+  $('#theme-saved').onchange=()=>{const t=saved.find(x=>x.name===$('#theme-saved').value);$('#theme-delete').hidden=!t;if(t)show(t.theme);else show(choices.current);touched.clear();whole=t?.name||null;};
+  $('#theme-save').onclick=()=>run(async()=>{const r=await tool('saved_themes',{action:'save',name:$('#theme-name').value,...savable()});$('#theme-name').value='';await refreshSaved(r.name);toast(r.replaced?'Saved theme replaced':'Theme saved');});
   $('#theme-delete').onclick=()=>run(async()=>{const n=$('#theme-saved').value;if(!n||!confirm('Delete your saved theme “'+n+'”?'))return;await tool('saved_themes',{action:'delete',name:n});await refreshSaved();toast('Saved theme deleted');});
-  const send=args=>run(async()=>{await tool('set_chat_theme',{chat,...args});$('#theme-dialog').close();toast(args.reset?'Theme reset for everyone':'Theme changed for everyone');await refreshChats();});
-  $('#theme-colors').onchange=wallpaper.onchange=custom.oninput=pattern.onchange=preview;
-  $('#theme-name').onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();$('#theme-save').click();}}; // Enter saves; it must not send
-  $('#theme-form').onsubmit=event=>{event.preventDefault();return send(chosen());};
-  $('#theme-reset').onclick=()=>send({reset:true});
+  const send=pick=>run(async()=>{const args=pick();await tool('set_chat_theme',{chat,...args});if(here())$('#theme-dialog').close();toast(args.reset?'Theme reset for everyone':'Theme changed for everyone');await refreshChats();});
+  const edit=part=>()=>{if(whole){whole=null;for(const p of ['color','wallpaper','pattern'])touched.add(p);}touched.add(part);preview();};
+  $('#theme-colors').onchange=edit('color');wallpaper.onchange=custom.oninput=edit('wallpaper');pattern.onchange=edit('pattern');
+  // Everyone sees the change, so only the button sends: Enter in a field must not. In the name field it saves.
+  $('#theme-form').onkeydown=event=>{if(event.key!=='Enter'||event.target.tagName==='BUTTON')return;event.preventDefault();if(event.target.id==='theme-name')$('#theme-save').click();};
+  $('#theme-form').onsubmit=event=>{event.preventDefault();return send(changes);};
+  $('#theme-reset').onclick=()=>send(()=>({reset:true}));
   $('#theme-form .dialog-close').onclick=()=>$('#theme-dialog').close();
-  listSaved();show(choices.current);$('#theme-dialog').showModal();
+  enable(true);listSaved();show(choices.current);$('#theme-dialog').showModal();
 }
 const quickDialog = $('#quick-dialog');
 let quickSession = 0;

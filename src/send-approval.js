@@ -64,7 +64,7 @@ async function describe(bridge, name, a) {
   if (name === 'create_poll') show.text = a.name + '\n' + a.options.map((o, i) => (i + 1) + '. ' + o).join('\n');
   if (name === 'send_event') show.text = [a.name, a.description, 'Starts ' + a.startTime, a.endTime && 'Ends ' + a.endTime].filter(Boolean).join('\n');
   if (name === 'react_message') show.text = a.emoji ? 'Reaction ' + a.emoji : 'Remove your reaction';
-  if (name === 'set_chat_theme') { show.text = describeTheme(chooseTheme(a, { current: bridge.store.getChat(a.chat)?.theme, saved: bridge.store.kv(THEMES_KEY) || [] })); show.note = 'Everyone in this chat sees the new theme'; }
+  if (name === 'set_chat_theme') { show.text = describeTheme(chooseTheme(a, { current: bridge.themeOf(a.chat), saved: bridge.store.kv(THEMES_KEY) || [] })); show.note = 'Everyone in this chat sees the new theme'; }
   if (name === 'choose_option') show.text = 'Option: ' + a.option;
   if (name === 'forward_message') {
     const m = bridge.store.getMessage(a.chat, a.id);

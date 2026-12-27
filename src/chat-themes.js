@@ -70,18 +70,21 @@ export function chooseTheme(a, { current, saved = [] } = {}) {
   }
   if (a.picture && a.background) throw new Error('Choose a picture or a background color, not both.');
   const now = current && !current.reset ? current : {}, theme = { color: a.color ? pick(COLORS, a.color, 'theme color') : now.color || 'Default' };
+  // Someone's own photo, or something newer than Relay's lists: it can't be sent again, so never drop it without being asked.
+  if (now.unknown?.includes('wallpaper') && !a.picture && !a.background) throw new Error('This chat has a wallpaper Relay cannot send again (someone\'s own photo, or a new one). Give a background or picture as well, which replaces it for everyone.');
+  if (now.unknown?.includes('color') && !a.color) throw new Error('This chat has a bubble color Relay does not know. Give a color as well, which replaces it for everyone.');
   const plain = a.background && words(a.background).join() === 'plain';
   if (a.picture) theme.picture = pick(PICTURES, a.picture, 'theme picture');
   else if (a.background) { if (!plain) theme.background = pickBackground(a.background); }
   else if (now.picture) theme.picture = now.picture;
   else if (now.background) theme.background = now.background;
   if (theme.picture) { if (a.pattern) throw new Error('A picture has no pattern. Use the pattern with a plain or colored background.'); }
-  else theme.pattern = a.pattern ?? (a.background ? plain : now.pattern ?? !theme.background);
+  else theme.pattern = a.pattern ?? now.pattern ?? !theme.background;
   return theme;
 }
 
 const sameName = (a, b) => a.normalize('NFKC').toLowerCase() === b.normalize('NFKC').toLowerCase();
-export const cleanName = value => String(value ?? '').replace(/[\p{Cc}\p{Cf}\u2028\u2029\s]+/gu, ' ').trim();
+export const cleanName = value => String(value ?? '').replace(/[\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '').replace(/[\p{Cc}\u2028\u2029\s]+/gu, ' ').trim();
 export const findSaved = (saved, name) => saved.find(s => sameName(s.name, cleanName(name)));
 
 const backgroundName = b => Object.keys(BACKGROUNDS).find(n => BACKGROUNDS[n][0] === b.light && BACKGROUNDS[n][1] === b.dark);
@@ -105,14 +108,17 @@ export function themeMessage(theme, now = Date.now()) {
   return { protocolMessage: { type: THEME_TYPE, chatThemeSetting: { settingTimestampMs: now, ...(theme.reset ? { clearTheme: true } : { colorSchemeId: theme.color, ...wallpaperOf(theme) }) } } };
 }
 
-// A theme setting from WhatsApp, as Relay keeps it with the chat. Another person's app wrote it, so names are only kept
-// when they look like names. `reset` stays as a record, so an older message that arrives late can't bring a theme back.
-export function readTheme(setting, fromMe) {
-  const name = v => typeof v === 'string' && /^[\w@-]{1,80}$/.test(v) ? v : undefined;
-  const at = Number(setting?.settingTimestampMs) || 0, by = fromMe ? 'you' : 'contact';
+// A theme setting from WhatsApp, as Relay keeps it with the chat. Another person's app wrote it, so only names on WhatsApp's
+// own lists are kept: anything else would be their text in front of the AI. What Relay can't name is marked in `unknown`.
+// `reset` stays as a record, so an older message that arrives late can't bring a theme back. A time in the future counts
+// as now; otherwise one wrong clock would block every later change.
+export function readTheme(setting, fromMe, { now = Date.now(), sentAt = 0 } = {}) {
+  const at = Math.min(Number(setting?.settingTimestampMs) || sentAt || 0, now), by = fromMe ? 'you' : 'contact';
   if (!setting || setting.clearTheme) return { reset: true, at, by };
-  const picture = name(setting.stockImage?.stockImageId)?.replace(/^wallpaper_|_\d{3}$/g, ''), solid = setting.solidColor;
+  const color = setting.colorSchemeId ? COLORS.find(c => c === String(setting.colorSchemeId).replace(/@(Tonal|Minimal)$/, '')) : 'Default';
+  const stock = setting.stockImage?.stockImageId, picture = stock && PICTURES.find(p => 'wallpaper_' + p + '_001' === stock), solid = setting.solidColor;
   const light = unargb(solid?.backgroundLightArgb), dark = unargb(solid?.backgroundDarkArgb), one = light || dark;
-  return { color: name(setting.colorSchemeId) || 'Default', ...(picture ? { picture } : one ? { background: { light: light || one, dark: dark || one } } : {}),
-    ...(setting.customImage ? { ownPhoto: true } : {}), ...(picture || setting.customImage ? {} : { pattern: Boolean((solid || setting.defaultWallpaper)?.isDoodleEnabled) }), at, by };
+  const other = !picture && (stock || setting.customImage || setting.animatedWallpaper || (solid && !one)), unknown = [!color && 'color', other && 'wallpaper'].filter(Boolean);
+  return { ...(color ? { color } : {}), ...(picture ? { picture } : one ? { background: { light: light || one, dark: dark || one } } : {}),
+    ...(unknown.length ? { unknown } : {}), ...(picture || other ? {} : { pattern: Boolean((solid || setting.defaultWallpaper)?.isDoodleEnabled) }), at, by };
 }

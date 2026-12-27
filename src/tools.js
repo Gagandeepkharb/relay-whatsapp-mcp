@@ -119,6 +119,8 @@ export class Bridge {
     return result;
   }
   normalizeChat(c) {return jid(c);}
+  // The chat's theme, also when it is asked for by the person's hidden ID ("…@lid").
+  themeOf(c) {return this.store.getChat(this.wa.canonical?.(c) || c)?.theme;}
   message(c,messageId,own=false) {
     const m=this.store.getMessage(c,messageId);if(!m)throw new Error('Message not found in synced history');
     if(m.deleted)throw new Error('Message has been deleted');
@@ -351,7 +353,7 @@ export class Bridge {
     const saved=()=>s.kv(THEMES_KEY) || [],look={color:z.string().min(1).max(60).optional(),background:z.string().min(1).max(60).optional(),picture:z.string().min(1).max(80).optional(),pattern:z.boolean().optional()};
     add('set_chat_theme','Change how a chat looks in WhatsApp for EVERYONE in it, like Chat theme > Everyone. The other people see the change and WhatsApp tells them. Give any of: color (chat bubbles), background (a color name, #RRGGBB or "plain"), picture (a WhatsApp wallpaper; not together with background), pattern (WhatsApp\'s doodles on or off). What you leave out stays as it is. Or theme: the name of a saved theme, or reset: true for WhatsApp\'s default. With only chat, lists every choice, the saved themes and the current theme. WhatsApp is still rolling shared themes out, so older apps may not show one. It cannot set a theme for the user alone, or use their own photo.',{chat,...look,theme:z.string().min(1).max(60).optional(),reset:z.boolean().optional()},async a=>{
       if(!/@(s\.whatsapp\.net|lid|g\.us)$/.test(a.chat))throw new Error('Select a person or a group chat');
-      const current=s.getChat(a.chat)?.theme;
+      const current=this.themeOf(a.chat);
       if(!changesTheme(a))return {chat:a.chat,current:current||null,saved:saved(),colors:COLORS.map(label),backgrounds:Object.fromEntries(Object.entries(BACKGROUNDS).map(([n,c])=>[n,c[0]])),pictures:PICTURES.map(label)};
       const theme=chooseTheme(a,{current,saved:saved()}),sent=await w.setChatTheme(a.chat,theme);
       return {chat:a.chat,theme:describeTheme(theme),status:sent.status};
@@ -362,9 +364,9 @@ export class Bridge {
       const name=cleanName(a.name),old=name&&findSaved(all,name);
       if(!name || [...name].length>40)throw new Error('Give the theme a name of 1 to 40 characters.');
       if(a.action==='delete'){if(!old)throw new Error('No saved theme is called "'+name+'".');s.kv(THEMES_KEY,all.filter(t=>t!==old));return {deleted:old.name};}
-      const current=a.chat&&s.getChat(a.chat)?.theme;
+      const current=a.chat&&this.themeOf(a.chat);
       if(!changesTheme(a)&&(!current || current.reset))throw new Error(a.chat?'Relay knows of no theme in that chat to save.':'Give the theme a color, background or picture, or the chat to copy it from.');
-      if(!changesTheme(a)&&current.ownPhoto)throw new Error('That theme uses someone\'s own photo, which Relay cannot save.');
+      if(!changesTheme(a)&&current.unknown)throw new Error('That theme uses a photo, picture or color that Relay cannot save.');
       if(!old&&all.length>=50)throw new Error('You can save up to 50 themes. Delete one first.');
       const entry={name,theme:chooseTheme(a,{current})};
       s.kv(THEMES_KEY,old?all.map(t=>t===old?entry:t):[...all,entry]);return {...show(entry),replaced:Boolean(old)};

@@ -3333,7 +3333,7 @@
   },
   {
     "name": "set_chat_theme",
-    "description": "Change how a chat looks in WhatsApp for EVERYONE in it (bubble color and background picture), like Chat theme > Everyone. The other people see the change and WhatsApp tells them. With only chat, lists the colors, the pictures and the current theme. Give a color, a picture or both; reset: true goes back to the default. WhatsApp is still rolling shared themes out, so older apps may not show one. It cannot set a theme for the user alone.",
+    "description": "Change how a chat looks in WhatsApp for EVERYONE in it, like Chat theme > Everyone. The other people see the change and WhatsApp tells them. Give any of: color (chat bubbles), background (a color name, #RRGGBB or \"plain\"), picture (a WhatsApp wallpaper; not together with background), pattern (WhatsApp's doodles on or off). What you leave out stays as it is. Or theme: the name of a saved theme, or reset: true for WhatsApp's default. With only chat, lists every choice, the saved themes and the current theme. WhatsApp is still rolling shared themes out, so older apps may not show one. It cannot set a theme for the user alone, or use their own photo.",
     "inputSchema": {
       "type": "object",
       "properties": {
