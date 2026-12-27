@@ -10,6 +10,10 @@ name: Release
 # does not start other workflows, and npm only trusts this file). If the tests fail, or Baileys
 # changes its major version, nothing is released and an issue is opened instead.
 
+# Automatic Node.js updates: the same daily job then checks nodejs.org for new versions of the supported lines
+# (scripts/node-update.mjs) and releases a patch version the same way, tested with the new default. Only one of the two is
+# released per day, Baileys first, so a Node.js problem never holds back a WhatsApp fix. A whole new line opens an issue.
+
 on:
   push:
     tags: ['v*']
@@ -18,9 +22,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'registry-only: publish the current version to the MCP Registry. check-baileys: run the Baileys update check now.'
+        description: 'registry-only: publish the current version to the MCP Registry. check-updates: run the daily Baileys and Node.js check now.'
         type: choice
-        options: [registry-only, check-baileys]
+        options: [registry-only, check-updates]
         default: registry-only
 
 permissions:
@@ -32,8 +36,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  baileys-update:
-    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'check-baileys')
+  updates:
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'check-updates')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -44,14 +48,14 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version-file: .node-version
           cache: npm
 
       - run: npm ci
@@ -100,43 +104,96 @@ jobs:
           fi
           exit 1
 
+      - name: Is there a newer Node.js?
+        id: node
+        if: steps.check.outputs.update != 'true' || steps.check.outputs.major == 'true'
+        run: |
+          result="$(node scripts/node-update.mjs check)"
+          echo "$result"
+          echo "update=$(node -p "JSON.parse(process.argv[1]).update" "$result")" >> "$GITHUB_OUTPUT"
+          echo "line=$(node -p "JSON.parse(process.argv[1]).newLine || ''" "$result")" >> "$GITHUB_OUTPUT"
+
+      - name: New Node.js line, needs a person
+        if: steps.node.outputs.line != ''
+        run: |
+          title="Node.js ${{ steps.node.outputs.line }} is now an LTS line (Relay's default was not changed automatically)"
+          if [ -z "$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[].number')" ]; then
+            gh issue create --title "$title" --body "To accept it: run \`node scripts/node-update.mjs apply --line ${{ steps.node.outputs.line }}\`, update the image in Dockerfile and Dockerfile.glama, test, then release."
+          fi
+
+      - name: Update Node.js and bump Relay's patch version
+        id: apply_node
+        if: steps.node.outputs.update == 'true'
+        run: |
+          result="$(node scripts/node-update.mjs apply)"
+          echo "$result"
+          echo "relay=$(node -p "JSON.parse(process.argv[1]).relay" "$result")" >> "$GITHUB_OUTPUT"
+          echo "summary=$(node -p "JSON.parse(process.argv[1]).summary" "$result")" >> "$GITHUB_OUTPUT"
+          npm install --package-lock-only --no-audit --no-fund
+
+      - uses: actions/setup-node@v7
+        if: steps.apply_node.outcome == 'success'
+        with:
+          node-version-file: .node-version
+
+      - name: Lint and tests with the new Node.js
+        id: tests_node
+        if: steps.apply_node.outcome == 'success'
+        continue-on-error: true
+        run: |
+          node --version
+          npm ci
+          npm run lint
+          npm test
+
+      - name: Tests failed with the new Node.js, open an issue
+        if: steps.tests_node.outcome == 'failure'
+        run: |
+          title="Node.js update breaks Relay's tests (not released): ${{ steps.apply_node.outputs.summary }}"
+          if [ -z "$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[].number')" ]; then
+            gh issue create --title "$title" --body "Lint or tests failed, so nothing was released. Log: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          fi
+          exit 1
+
       - name: Commit, tag and push
         id: release
-        if: steps.tests.outcome == 'success'
+        if: steps.tests.outcome == 'success' || steps.tests_node.outcome == 'success'
+        env:
+          WHAT: ${{ steps.tests.outcome == 'success' && format('Baileys {0} → {1}', steps.check.outputs.current, steps.check.outputs.latest) || format('Node.js {0}', steps.apply_node.outputs.summary) }}
         run: |
-          tag="v${{ steps.apply.outputs.relay }}"
+          tag="v${{ steps.apply.outputs.relay || steps.apply_node.outputs.relay }}"
           if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
             echo "Tag $tag already exists; not releasing again."; exit 1
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add package.json package-lock.json server.json CHANGELOG.md
-          git commit -m "Release ${tag#v}: Baileys ${{ steps.check.outputs.current }} → ${{ steps.check.outputs.latest }} (automatic)"
+          git add package.json package-lock.json server.json CHANGELOG.md .node-version src/node-versions.json
+          git commit -m "Release ${tag#v}: $WHAT (automatic)"
           git tag "$tag"
           git push origin HEAD "$tag"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
   publish:
-    needs: baileys-update
-    # Runs for a pushed tag, a manual registry-only run, or a release the Baileys job just tagged.
+    needs: updates
+    # Runs for a pushed tag, a manual registry-only run, or a release the daily job just tagged.
     if: >-
       always() && (
         github.event_name == 'push' ||
         (github.event_name == 'workflow_dispatch' && inputs.mode == 'registry-only') ||
-        needs.baileys-update.outputs.tag != ''
+        needs.updates.outputs.tag != ''
       )
     runs-on: ubuntu-latest
     env:
-      FULL: ${{ github.event_name == 'push' || needs.baileys-update.outputs.tag != '' }}
-      TAG: ${{ needs.baileys-update.outputs.tag || github.ref_name }}
+      FULL: ${{ github.event_name == 'push' || needs.updates.outputs.tag != '' }}
+      TAG: ${{ needs.updates.outputs.tag || github.ref_name }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.baileys-update.outputs.tag || github.ref }}
+          ref: ${{ needs.updates.outputs.tag || github.ref }}
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version-file: .node-version
           registry-url: 'https://registry.npmjs.org'
 
       # Trusted publishing needs npm 11.5 or newer (npm 12 prints `npm pack --json` differently and breaks one test).

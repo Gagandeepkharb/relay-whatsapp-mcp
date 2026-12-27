@@ -55,11 +55,19 @@ export function check(current, latest) {
 }
 
 export function apply(version, { today = new Date().toISOString().slice(0, 10) } = {}) {
+  const before = readJson('package.json').dependencies[PKG];
+  const relay = bumpRelay(`- **WhatsApp library updated:** Baileys ${before} → ${version}. Released automatically after all tests passed; nothing else changed.`, { today });
+  const pkg = readJson('package.json');
+  pkg.dependencies[PKG] = version;
+  writeJson('package.json', pkg);
+  return { relay, before, after: version };
+}
+
+// The next patch version in package.json and server.json, with a changelog entry. Also used by node-update.mjs.
+export function bumpRelay(entry, { today = new Date().toISOString().slice(0, 10) } = {}) {
   const pkg = readJson('package.json');
   const guard = releaseGuard(pkg.version);
   if (!guard.allowed) throw new Error(guard.reason);
-  const before = pkg.dependencies[PKG];
-  pkg.dependencies[PKG] = version;
   const relay = guard.next;
   pkg.version = relay;
   writeJson('package.json', pkg);
@@ -68,9 +76,8 @@ export function apply(version, { today = new Date().toISOString().slice(0, 10) }
   for (const p of server.packages || []) if (p.identifier === pkg.name || p.version) p.version = relay;
   writeJson('server.json', server);
   const log = readFileSync(resolve(ROOT, 'CHANGELOG.md'), 'utf8');
-  const entry = `## ${relay} — ${today}\n\n### Changed\n- **WhatsApp library updated:** Baileys ${before} → ${version}. Released automatically after all tests passed; nothing else changed.\n\n`;
-  writeFileSync(resolve(ROOT, 'CHANGELOG.md'), log.replace(/^(# Changelog\n\n)/, `$1${entry}`));
-  return { relay, before, after: version };
+  writeFileSync(resolve(ROOT, 'CHANGELOG.md'), log.replace(/^(# Changelog\n\n)/, (_, title) => `${title}## ${relay} — ${today}\n\n### Changed\n${entry}\n\n`));
+  return relay;
 }
 
 // Real paths: on macOS /var is a symlink to /private/var, so plain paths can differ for the same file.

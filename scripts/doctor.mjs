@@ -7,15 +7,15 @@ import { dirname, join, resolve } from 'node:path';
 import { parseEnv } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { command, defaultDataDir, envFile, home } from '../src/paths.js';
+import { nodeNotice, nodeSupported } from '../src/node-check.js';
 
 const TIMEOUT = 2500;
 
 // ---------- pure checks (unit-tested) ----------
 
 export function checkNode(version = process.versions.node) {
-  const [major, minor] = version.split('.').map(Number);
-  const ok = major > 22 || (major === 22 && minor >= 13);
-  return { name: 'Node.js', status: ok ? 'ok' : 'fail', detail: `v${version}` + (ok ? '' : ' (needs 22.13 or newer: https://nodejs.org)') };
+  const ok = nodeSupported(version), notice = ok && nodeNotice(version);
+  return { name: 'Node.js', status: ok ? 'ok' : 'fail', detail: `v${version}` + (ok ? notice && ` (${notice}: https://nodejs.org)` : ' (needs 22.13 or newer: https://nodejs.org)') };
 }
 
 const KEY = /^[A-Za-z0-9_-]{43}$/;
