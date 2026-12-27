@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { SAFE_INPUT } from './media-formats.js';
 
 export const STICKER_LIMIT = { still: 100 * 1024, animated: 500 * 1024 };
 
@@ -30,7 +31,7 @@ export async function makeSticker(input, { mimeType, ffmpeg = 'ffmpeg', dir }) {
     if (Buffer.isBuffer(input)) writeFileSync(source, input, { mode: 0o600 });
     const fit = 'scale=512:512:force_original_aspect_ratio=decrease:flags=lanczos,format=rgba,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000';
     for (const quality of animated ? [70, 45, 25] : [80, 55, 30]) {
-      await run(ffmpeg, ['-v', 'error', '-nostdin', '-y', '-i', source, ...(animated ? ['-t', '6', '-vf', 'fps=15,' + fit, '-loop', '0'] : ['-frames:v', '1', '-vf', fit]),
+      await run(ffmpeg, ['-v', 'error', '-nostdin', '-y', ...SAFE_INPUT, '-i', source, ...(animated ? ['-t', '6', '-vf', 'fps=15,' + fit, '-loop', '0'] : ['-frames:v', '1', '-vf', fit]),
         '-an', '-c:v', 'libwebp', '-q:v', String(quality), '-compression_level', '6', out]);
       if (!existsSync(out)) throw new Error('Could not make a sticker from that file');
       const webp = readFileSync(out);

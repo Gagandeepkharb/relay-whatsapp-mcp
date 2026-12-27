@@ -11,6 +11,7 @@
 ### Fixed
 - **A clear message on an old Node.js.** On Node.js 20 Relay stopped with `No such built-in module: node:sqlite`. It now says which version it needs, which one to install and how. `doctor` also tells you when a newer version is out.
 - Relay's builds no longer use GitHub steps made for Node.js 20, which GitHub has deprecated.
+- **Stickers, voice notes and media reading open only real media.** A text file posing as a picture or sound could make ffmpeg pull in another file from Relay's private media folder, if its random name was known. The approval card would not have shown that.
 - On Android, `phone-relay.sh stop` said it had stopped but left the bridge and the relay agent running. It now stops both, and checks.
 - An automatic update check that fails, for example because the computer went to sleep during the download, is tried again after 15 minutes instead of 6 hours.
 
