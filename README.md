@@ -476,7 +476,7 @@ For a local setup check before starting Relay, run `npm run doctor -- --offline`
 
 | Symptom | Fix |
 | --- | --- |
-| `Node.js 22.13 or newer is required` | Install the current LTS from [nodejs.org](https://nodejs.org); check with `node --version`. |
+| `Relay needs Node.js 22.13 or newer`, `No such built-in module: node:sqlite` | Install the current LTS from [nodejs.org](https://nodejs.org); check with `node --version`. |
 | No QR code, or "session rejected" | In the dashboard choose **Retry pairing**. On your phone, remove stale entries under *Linked devices*. |
 | AI says "Start the WhatsApp bridge first" | The local MCP adapter talks to the running bridge: run `npm start` or `npm run service`. |
 | Claude connector: `401 Unauthorized` | The `x-api-key` header doesn't match `PROXY_KEY`. Run `npm run setup -- --print` and paste the key again. |
