@@ -27,7 +27,7 @@ function lock(signOut=true){signOut=signOut!==false;streamAbort?.abort();clearTi
 function resetWorkspace(){
   clearQuickReplies();
   profile='main';try{localStorage.setItem('relay-profile',profile);}catch{}
-  streamAbort?.abort();clearTimeout(refreshTimer);selected=null;replyTo=null;editing=null;events=[];chats=[];$('#message-input').value='';$('#reply-bar').hidden=true;
+  streamAbort?.abort();clearTimeout(refreshTimer);selected=null;replyTo=null;editing=null;events=[];chats=[];paintTheme();$('#theme-dialog').close();$('#message-input').value='';$('#reply-bar').hidden=true;
   $('#view-inbox').classList.remove('chat-open');$('#search-results').hidden=true;$('#messages').hidden=false;$('#chat-list').innerHTML='';
   $('#chat-header').innerHTML='<div><span class="eyebrow">YOUR INBOX, IN SYNC</span><h2>Select a conversation</h2></div>';
   $('#messages').innerHTML='<div class="empty"><div class="empty-symbol">↗</div><h2>Choose a conversation.</h2><p>Showing chats for this account.</p></div>';
@@ -258,7 +258,7 @@ fillCountries();paintRules();
 if(token)openWorkspace().catch(e=>{$('#login-error').textContent=e.message;lock();});
 else showAuth().catch(e=>{$('#auth-loading').hidden=true;$('#login-error').textContent='Could not reach your bridge: '+e.message;});
 async function refreshChats(){const asked=profile,list=await tool('list_chats',{limit:500});if(asked!==profile)return; // answer for a profile we've left
-  chats=list;$('#chat-count').textContent=chats.length;renderChats();}
+  chats=list;$('#chat-count').textContent=chats.length;renderChats();paintTheme();}
 function renderChats(){
   const query=$('#chat-search').value.toLowerCase();const filtered=chats.filter(c=>(!unread||Number(c.unreadCount)>0)&&[c.name,c.id].join(' ').toLowerCase().includes(query));
   $('#chat-list').innerHTML=filtered.length?filtered.map(c=>`<button class="chat-item ${c.id===selected?'active':''}" data-chat="${escape(c.id)}"><span class="avatar ${c.id.endsWith('@g.us')?'group':''}">${escape((c.name || c.id).split(' ').slice(0,2).map(s=>s[0]).join('').toUpperCase())}</span><span class="chat-copy"><span class="chat-name-row"><span class="chat-name">${escape(c.name || label(c.id))}</span><span class="chat-time">${time(c.conversationTimestamp)}</span></span><span class="chat-preview">${escape(c.preview || (c.id.endsWith('@g.us')?'Group conversation':'Start a conversation'))}</span></span>${c.unreadCount>0?`<span class="unread-badge">${escape(c.unreadCount)}</span>`:''}</button>`).join(''):'<div class="blank-state">No conversations here yet.<br>Pair WhatsApp to sync your chats.</div>';
@@ -277,8 +277,8 @@ async function selectChat(chat){
   if(selecting){selecting=null;paintSelectBar();}closeMenu();
   if(selected && selected!==chat && $('#message-input').value.trim() && !confirm('Switch conversations and discard the text in the composer? Save a draft first if you want to keep it.'))return;
   selected=chat;pageSize=100;replyTo=null;editing=null;$('#message-input').value='';clearReply();showView('inbox');$('#view-inbox').classList.add('chat-open');$('#messages').hidden=false;$('#search-results').hidden=true;
-  $('#chat-header').innerHTML=`<div><span class="eyebrow">${chat.endsWith('@g.us')?'GROUP CONVERSATION':'DIRECT CONVERSATION'}</span><h2 title="Back to chats on mobile">${escape(name(chat))}</h2></div><button id="export" class="quiet">Export ↓</button>`;
-  $('#chat-header h2').onclick=()=>$('#view-inbox').classList.remove('chat-open');$('#export').onclick=guarded(exportChat);renderChats();paintStatus();await refreshMessages(true);
+  $('#chat-header').innerHTML=`<div><span class="eyebrow">${chat.endsWith('@g.us')?'GROUP CONVERSATION':'DIRECT CONVERSATION'}</span><h2 title="Back to chats on mobile">${escape(name(chat))}</h2></div><div class="header-actions"><button id="chat-theme" class="quiet" ${state.readOnly?'hidden':''}>Theme</button><button id="export" class="quiet">Export ↓</button></div>`;
+  $('#chat-header h2').onclick=()=>$('#view-inbox').classList.remove('chat-open');$('#export').onclick=guarded(exportChat);$('#chat-theme').onclick=guarded(openTheme);paintTheme();renderChats();paintStatus();await refreshMessages(true);
 }
 async function refreshMessages(scroll=false){
   if(!selected)return;const chat=selected;const messages=await tool('get_messages',{chat,limit:pageSize});if(selected!==chat)return;
@@ -430,6 +430,44 @@ $('#composer').addEventListener('submit',guarded(async e=>{
   try{await tool(editing?'edit_message':'send_message',editing?{chat,id:editing,text}:{chat,text,...(replyTo?{replyTo}:{}),requestId:crypto.randomUUID()});$('#message-input').value='';clearReply();await refreshMessages(true);await refreshChats();toast(state.demo?'Saved in demo chat':'Message submitted');}finally{paintStatus();}
 }));
 $('#message-input').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();if(!$('#send').disabled)$('#composer').requestSubmit();}});
+// ----- Chat theme: bubble color and wallpaper, for everyone in the chat -----
+// Close matches of WhatsApp's bubble colors: [bubble, chat background]. WhatsApp's own pictures show only in WhatsApp.
+const THEME_COLORS={'Default':['#dfebd0','#f8faf8'],'WhatsApp-Green':['#1fa855','#e9f6ec'],'Pearl-Indigo':['#5b55d6','#ecebfa'],'Tyrian-Purple':['#8a3f94','#f5eaf6'],'Sunset-Orange':['#d9694a','#fbeee9'],'Merino-Teal':['#2f8078','#e8f4f2'],'Royal-Blue':['#3563dc','#e9effc'],'Dark-Cerulean':['#1c5a80','#e7f0f5'],
+  'Charcoal-Green':['#3d4f49','#ebefed'],'Persian-Plum':['#6d2432','#f6e9eb'],'Dune-Mono':['#3a3632','#f0ece7'],'Default-Blue':['#1f74d1','#e8f1fb'],'Default-Mono':['#2b2f31','#eeefef'],'Sky-Blue':['#2f8fc9','#e7f4fb'],'Brown':['#7a5240','#f4ece8'],'Cream':['#efe3c4','#fbf8f0'],'Emerald':['#14805a','#e6f5ee'],
+  'Lemon':['#f3e27a','#fdfaea'],'Lime':['#c3e36a','#f6fbe8'],'Pink':['#d8508c','#fcebf2'],'Red':['#c93a3a','#fbeaea'],'Sunrise-Orange':['#e88a2e','#fdf1e5'],'Warm-Yellow':['#f1c84c','#fdf7e5']};
+const themeInk=hex=>{const [r,g,b]=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));return r*.299+g*.587+b*.114>150?'#192c29':'#fff';};
+function themeOn(element,color){
+  const known=color!=='Default'&&THEME_COLORS[String(color||'').replace(/@.*$/,'')];
+  for(const [key,value] of [['--bubble',known?.[0]],['--bubble-ink',known&&themeInk(known[0])],['--chat-paper',known?.[1]]])value?element.style.setProperty(key,value):element.style.removeProperty(key);
+  element.classList.toggle('themed',Boolean(known));
+}
+function paintTheme(){themeOn($('#messages'),chats.find(c=>c.id===selected)?.theme?.color);}
+async function openTheme(){
+  if(!selected)return;
+  const chat=selected,options=await tool('set_chat_theme',{chat});if(selected!==chat)return;
+  const current=options.current&&!options.current.reset?options.current:{},key=text=>String(text||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+  $('#theme-note').textContent='Everyone in “'+name(chat)+'” sees the new theme, and WhatsApp tells them it changed. Older versions of WhatsApp may not show it.';
+  $('#theme-error').textContent='';
+  $('#theme-colors').replaceChildren(...options.colors.map(text=>{
+    const id=Object.keys(THEME_COLORS).find(k=>key(k)===key(text)),wrap=document.createElement('label'),input=document.createElement('input'),dot=document.createElement('span');
+    input.type='radio';input.name='theme-color';input.value=text;input.setAttribute('aria-label',text);input.checked=key(text)===key(current.color||'Default');
+    wrap.title=text;dot.style.background=THEME_COLORS[id]?.[0]||'#ccc';wrap.append(input,dot);return wrap;
+  }));
+  $('#theme-picture').replaceChildren(new Option('Plain',''),...options.pictures.map(text=>new Option(text,text)));
+  $('#theme-picture').value=options.pictures.find(text=>key(text)===key(current.picture))||'';
+  const chosen=()=>$('#theme-colors input:checked')?.value||'Default',preview=()=>themeOn($('#theme-preview'),Object.keys(THEME_COLORS).find(k=>key(k)===key(chosen())));
+  $('#theme-colors').onchange=preview;preview();
+  const send=async args=>{
+    const buttons=[$('#theme-send'),$('#theme-reset')];buttons.forEach(b=>{b.disabled=true;});
+    try{await tool('set_chat_theme',{chat,...args});$('#theme-dialog').close();toast(args.reset?'Theme reset for everyone':'Theme changed for everyone');await refreshChats();}
+    catch(error){$('#theme-error').textContent=error.message;}
+    finally{buttons.forEach(b=>{b.disabled=false;});}
+  };
+  $('#theme-form').onsubmit=event=>{event.preventDefault();const picture=$('#theme-picture').value;return send({color:chosen(),...(picture?{picture}:{})});};
+  $('#theme-reset').onclick=()=>send({reset:true});
+  $('#theme-form .dialog-close').onclick=()=>$('#theme-dialog').close();
+  $('#theme-dialog').showModal();
+}
 const quickDialog = $('#quick-dialog');
 let quickSession = 0;
 function clearQuickReplies() {

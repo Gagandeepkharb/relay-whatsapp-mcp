@@ -63,7 +63,7 @@ test('on by default: a new Relay asks before anything is sent, and only the owne
 
 test('with approval on, Relay itself holds every sending tool; nothing reaches WhatsApp and the Bridge refuses a direct call', async t => {
   const r = await relay(t); await r.turnOn();
-  assert.deepEqual([...SEND_TOOLS].sort(), ['choose_option', 'create_poll', 'edit_message', 'forward_message', 'react_message', 'schedule_message', 'send_contact', 'send_event', 'send_media', 'send_message', 'send_voice_note']);
+  assert.deepEqual([...SEND_TOOLS].sort(), ['choose_option', 'create_poll', 'edit_message', 'forward_message', 'react_message', 'schedule_message', 'send_contact', 'send_event', 'send_media', 'send_message', 'send_voice_note', 'set_chat_theme']);
   const mine = r.store.messages({ chat: alex, limit: 50 }).find(m => m.fromMe), theirs = r.store.messages({ chat: alex, limit: 50 }).find(m => !m.fromMe);
   const calls = {
     send_message: { chat: alex, text: 'Hello' }, send_media: { chat: alex, base64: Buffer.from('file').toString('base64'), mimeType: 'text/plain', filename: 'a.txt', kind: 'document' },
@@ -263,8 +263,8 @@ test('the card and the dashboard both work through the hosted Cloudflare relay',
 const GPT = { 'openai/userAgent': 'ChatGPT/1', 'openai/subject': 'v1/test' };
 test('ChatGPT: the card in the chat has the key, the model never does, and without the key nothing is sent', async t => {
   const r = await relay(t), list = async () => (await r.post('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/list' }, { 'MCP-Protocol-Version': '2025-11-25' })).body.result.tools;
-  await r.owner('/api/send-approval', { enabled: false }); assert.equal((await list()).length, 69, 'approval off: no card, no extra tool'); await r.turnOn();
-  const tools = await list(); assert.equal(tools.length, 70);
+  await r.owner('/api/send-approval', { enabled: false }); assert.equal((await list()).length, 70, 'approval off: no card, no extra tool'); await r.turnOn();
+  const tools = await list(); assert.equal(tools.length, 71);
   assert.deepEqual(tools.filter(x => x._meta?.ui?.resourceUri).map(x => x.name).sort(), [...SEND_TOOLS].sort());
   assert.deepEqual(tools.find(x => x.name === ANSWER_TOOL)._meta.ui.visibility, ['app']);
   const sent = (await r.mcp('send_message', { chat: alex, text: 'From ChatGPT' }, { _meta: GPT })).result, card = sent._meta[CARD_META];

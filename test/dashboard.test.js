@@ -29,6 +29,13 @@ test('dashboard logs in, renders chats, sends and edits, saves drafts, schedules
   $('#token').value=config.token;$('#login-form').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
   await until(()=>!$('#workspace').hidden && d.querySelectorAll('.chat-item').length===3,'Login failed');
   click('.chat-item');await until(()=>d.querySelectorAll('.message').length===3,'Chat failed to render');
+  click('#chat-theme');await until(()=>$('#theme-dialog').open,'Theme picker did not open');
+  assert.equal(d.querySelectorAll('#theme-colors input').length,23);assert.equal($('#theme-colors input:checked').value,'Default');assert.match($('#theme-note').textContent,/Everyone in/);
+  assert.ok([...d.querySelectorAll('#theme-colors span')].every(x=>x.style.background!=='rgb(204, 204, 204)'),'every WhatsApp color has a swatch');
+  $('#theme-colors input[value="Royal blue"]').checked=true;$('#theme-picture').value='Joshua tree moon';$('#theme-form').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
+  await until(()=>$('#messages').classList.contains('themed')&&!$('#theme-dialog').open,'Theme was not applied');assert.equal($('#messages').style.getPropertyValue('--bubble'),'#3563dc');
+  click('#chat-theme');await until(()=>$('#theme-dialog').open&&$('#theme-picture').value==='Joshua tree moon','The current theme was not shown');assert.equal($('#theme-colors input:checked').value,'Royal blue');
+  click('#theme-reset');await until(()=>!$('#messages').classList.contains('themed')&&!$('#theme-dialog').open,'Theme was not reset');
   click('#quick-replies');
   await until(()=>$('#quick-dialog').open,'Quick replies did not open');
   $('#quick-title').value='<b>Greeting</b>';
@@ -71,7 +78,7 @@ test('dashboard logs in, renders chats, sends and edits, saves drafts, schedules
   click('[data-cancel]');await until(()=>store.jobs()[0].status==='cancelled','Cancel failed');
   click('[data-view="inbox"]');w.prompt=()=>'Edited from the dashboard';click('#global-search');await until(()=>!$('#search-results').hidden&&$('#search-results').textContent.includes('Edited from the dashboard'),'Search failed');
   click('[data-view="connections"]');assert.match($('#claude-config').textContent,/[\\/]+bin[\\/]+relay-whatsapp-mcp\.mjs/);assert.ok($('#mcp-url').textContent.endsWith('/mcp'));
-  click('[data-view="tools"]');assert.equal(d.querySelectorAll('.tool-card').length,69);click('#run-tool');await until(()=>$('#tool-result').textContent.includes('connected'),'Tool runner failed');
+  click('[data-view="tools"]');assert.equal(d.querySelectorAll('.tool-card').length,70);click('#run-tool');await until(()=>$('#tool-result').textContent.includes('connected'),'Tool runner failed');
   assert.deepEqual(errors,[]);
   click('#logout');assert.equal($('#workspace').hidden,true);assert.equal(w.sessionStorage.getItem('relay-token'),null);
 });

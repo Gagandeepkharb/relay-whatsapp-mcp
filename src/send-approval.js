@@ -9,6 +9,7 @@
 // What Relay can't do: tell a person from a program that holds the owner token. Anything with the owner token (the
 // dashboard, the local stdio adapter, the hosted relay's agent) is trusted as the owner, as it is for every other
 // owner-only setting. The AI's own tools never reach the approval routes or the setting.
+import { changesTheme, chooseTheme, describeTheme } from './chat-themes.js';
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 
@@ -21,9 +22,9 @@ export const CARD_KEY = 'relay_send';
 export const MRTR_PROTOCOL = '2026-07-28';
 // Every tool that puts something in a chat that other people see.
 export const SEND_TOOLS = new Set(['send_message', 'send_media', 'send_voice_note', 'send_contact', 'create_poll', 'send_event',
-  'forward_message', 'schedule_message', 'edit_message', 'choose_option', 'react_message']);
-// choose_option without an option only lists the choices; it sends nothing.
-export const needsApproval = (name, args) => SEND_TOOLS.has(name) && !(name === 'choose_option' && (args?.option === undefined || args?.option === null));
+  'forward_message', 'schedule_message', 'edit_message', 'choose_option', 'react_message', 'set_chat_theme']);
+// choose_option without an option, and set_chat_theme without a theme, only list the choices; they send nothing.
+export const needsApproval = (name, args) => SEND_TOOLS.has(name) && !(name === 'choose_option' && (args?.option === undefined || args?.option === null)) && !(name === 'set_chat_theme' && !changesTheme(args));
 
 // Names, file names and other one-line facts come from other people or the AI. Keep each on one line and drop
 // invisible direction marks, so none of them can fake another line of the card (for example a different number).
@@ -32,7 +33,7 @@ export const oneLine = value => String(value ?? '').replace(/[\u200e\u200f\u202a
 const TITLES = {
   send_message: 'Send this message?', send_media: 'Send this file?', send_voice_note: 'Send this voice note?', send_contact: 'Send this contact card?',
   create_poll: 'Send this poll?', send_event: 'Send this event invitation?', forward_message: 'Forward this message?', schedule_message: 'Schedule this message?',
-  edit_message: 'Change your sent message to this?', choose_option: 'Send this choice?', react_message: 'Send this reaction?',
+  edit_message: 'Change your sent message to this?', choose_option: 'Send this choice?', react_message: 'Send this reaction?', set_chat_theme: 'Change the chat theme for everyone?',
 };
 
 // Who a chat is, as the card shows it: a name and a number (or "Group").
@@ -63,6 +64,7 @@ async function describe(bridge, name, a) {
   if (name === 'create_poll') show.text = a.name + '\n' + a.options.map((o, i) => (i + 1) + '. ' + o).join('\n');
   if (name === 'send_event') show.text = [a.name, a.description, 'Starts ' + a.startTime, a.endTime && 'Ends ' + a.endTime].filter(Boolean).join('\n');
   if (name === 'react_message') show.text = a.emoji ? 'Reaction ' + a.emoji : 'Remove your reaction';
+  if (name === 'set_chat_theme') { show.text = describeTheme(chooseTheme(a)); show.note = 'Everyone in this chat sees the new theme'; }
   if (name === 'choose_option') show.text = 'Option: ' + a.option;
   if (name === 'forward_message') {
     const m = bridge.store.getMessage(a.chat, a.id);
@@ -88,9 +90,9 @@ async function describe(bridge, name, a) {
 // short, reads well without its line breaks, and names the recipient before any text that someone else wrote.
 export const CARD_TEXT_MAX = 4000;
 const VERBS = { send_message: 'Send this message', send_media: 'Send this file', send_voice_note: 'Send this voice note', send_contact: 'Send this contact card', create_poll: 'Send this poll',
-  send_event: 'Send this event invitation', forward_message: 'Forward this message', schedule_message: 'Schedule this message', edit_message: 'Change your message', choose_option: 'Send this choice', react_message: 'Send this reaction' };
+  send_event: 'Send this event invitation', forward_message: 'Forward this message', schedule_message: 'Schedule this message', edit_message: 'Change your message', choose_option: 'Send this choice', react_message: 'Send this reaction', set_chat_theme: 'Change the chat theme for everyone' };
 export function cardText(card) {
-  const r = card.to, s = card.show, about = [], lines = [(VERBS[card.tool] || 'Send this') + ' to ' + r.name + ' (' + r.number + ')?'];
+  const r = card.to, s = card.show, about = [], lines = [(VERBS[card.tool] || 'Send this') + (card.tool === 'set_chat_theme' ? ' in the chat with ' : ' to ') + r.name + ' (' + r.number + ')?'];
   if (s.when) about.push('Goes out: ' + oneLine(s.when) + '.');
   if (card.profile) about.push('From your profile: ' + oneLine(card.profile) + '.');
   if (s.from) about.push('Forwarded from: ' + s.from.name + ' (' + s.from.number + ').');

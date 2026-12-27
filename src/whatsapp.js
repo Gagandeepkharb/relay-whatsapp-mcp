@@ -1,3 +1,4 @@
+import { readTheme, themeMessage } from './chat-themes.js';
 import { pollMetadata, observePoll } from './poll-results.js';
 import { EventEmitter } from 'node:events';
 import { resolve } from 'node:path';
@@ -271,6 +272,7 @@ export class WhatsApp extends EventEmitter {
     }
     if(body.protocolMessage) {
       const p=body.protocolMessage;
+      if(p.chatThemeSetting){this.noteTheme(chat,p.chatThemeSetting,!!m.key.fromMe,live);return;}
       if(p.type===0 && p.key?.id){const old=this.store.getMessage(chat,p.key.id);if(old)this.store.message({...old,deleted:true});this.store.event('message.delete',chat,{id:p.key.id});}
       return;
     }
@@ -391,6 +393,12 @@ export class WhatsApp extends EventEmitter {
   labelLinks() { return this.store.kv('label-links') || {}; }
   // The phone's app: "smba"/"smbi" is WhatsApp Business (Android/iPhone); labels exist only there.
   business() { const p=this.sock?.authState?.creds?.platform;return p?String(p).startsWith('smb'):undefined; }
+  noteTheme(chat,setting,fromMe,live) {
+    const theme=readTheme(setting,fromMe);
+    if(theme.at<(this.store.getChat(chat)?.theme?.at || 0))return; // an older change that arrived late
+    this.store.put('chats',{id:chat,theme});if(live)this.store.event('chat.theme',chat,{theme});
+  }
+  async setChatTheme(chat,theme) { return this.sendProto(chat,themeMessage(theme)); }
   // Send a message WhatsApp's own format describes but Baileys' sendMessage doesn't build (list and
   // interactive replies), quoting the message it answers.
   async sendProto(chat,message,quoted) {

@@ -3330,5 +3330,53 @@
     "execution": {
       "taskSupport": "forbidden"
     }
+  },
+  {
+    "name": "set_chat_theme",
+    "description": "Change how a chat looks in WhatsApp for EVERYONE in it (bubble color and background picture), like Chat theme > Everyone. The other people see the change and WhatsApp tells them. With only chat, lists the colors, the pictures and the current theme. Give a color, a picture or both; reset: true goes back to the default. WhatsApp is still rolling shared themes out, so older apps may not show one. It cannot set a theme for the user alone.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "chat": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 150,
+          "description": "Exact WhatsApp chat JID from list_chats, or a phone number with country code"
+        },
+        "color": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "picture": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "reset": {
+          "type": "boolean"
+        },
+        "profile": {
+          "description": "Which linked WhatsApp to use: a profile id or name from list_profiles. Leave out for the main profile.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        }
+      },
+      "required": [
+        "chat"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
   }
 ]

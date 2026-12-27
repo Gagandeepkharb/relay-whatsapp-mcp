@@ -1,12 +1,12 @@
 # Relay
 
-**Your WhatsApp, as 69 MCP tools for Claude and ChatGPT: self-hosted, failover-ready, and free to run.**
+**Your WhatsApp, as 70 MCP tools for Claude and ChatGPT: self-hosted, failover-ready, and free to run.**
 
 [![CI](https://github.com/viaanshetty3-debug/relay-whatsapp-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/viaanshetty3-debug/relay-whatsapp-mcp/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node.js ≥ 22.13](https://img.shields.io/badge/node-%E2%89%A5%2022.13-339933.svg?logo=node.js&logoColor=white)](https://nodejs.org)
 [![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey.svg)](#auto-start-on-login)
-[![MCP tools](https://img.shields.io/badge/MCP%20tools-69-8A2BE2.svg)](#tool-reference)
+[![MCP tools](https://img.shields.io/badge/MCP%20tools-70-8A2BE2.svg)](#tool-reference)
 [![Security policy](https://img.shields.io/badge/security-policy-green.svg)](SECURITY.md)
 [![npm](https://img.shields.io/npm/v/relay-whatsapp-mcp.svg)](https://www.npmjs.com/package/relay-whatsapp-mcp)
 [![Relay MCP server on Glama](https://glama.ai/mcp/servers/viaanshetty3-debug/relay-whatsapp-mcp/badges/score.svg)](https://glama.ai/mcp/servers/viaanshetty3-debug/relay-whatsapp-mcp)
@@ -112,7 +112,7 @@ You don't need the hosted part: a single bridge with Claude Desktop or Claude Co
 
 ## Why Relay
 
-### 69 WhatsApp tools, not just "send a message"
+### 70 WhatsApp tools, not just "send a message"
 Read and search history, follow live events with a durable cursor, download and **analyse attachments of any size** (local transcription, PDF/OCR, video frames, optional local vision), send and reply, edit, delete, react, forward, polls, drafts, scheduled messages, groups and presence. [Full reference ↓](#tool-reference)
 
 ### Failover in about 4–6 seconds, never sending twice
@@ -399,6 +399,7 @@ On a second computer: clone, `npm install`, `npm run setup`, and choose **2) sta
 | `delete_contact` | 🔴 | Delete a saved contact (needs `confirm: true`; the chat stays) |
 | `block_contact` | 🔴 | Block or unblock a person |
 | `set_disappearing_messages` | 🟡 | Disappearing messages: off, 24 hours, 7 days or 90 days |
+| `set_chat_theme` | 🟡 | Chat theme for everyone in a chat: bubble color and wallpaper picture; without a theme it lists the choices. Experimental: WhatsApp is still rolling shared themes out |
 | `clear_chat` | 🔴 | Clear all messages in a chat for you (needs `confirm: true`) |
 | `create_group` | 🟡 | Create a group with a name and people |
 | `add_to_group` | 🟡 | Add people to a group you administer |
@@ -527,7 +528,7 @@ Before release, the full path (a Claude-style MCP client → Cloudflare doorway 
 | Check | Result |
 | --- | --- |
 | Wrong `x-api-key` | rejected (401) |
-| `initialize`, `tools/list` | 69 tools |
+| `initialize`, `tools/list` | 70 tools |
 | Tool call round trip (`status`, `list_chats`, `send_message`, `search_messages`) | ~0.4–0.8 s each |
 | Same `send_message` `requestId` sent twice | one message |
 | Primary frozen (like a closed laptop lid) | standby took over after **4.0 s** and **5.3 s** in two runs; a request already claimed by the frozen primary was handed over and answered in 5.8 s |

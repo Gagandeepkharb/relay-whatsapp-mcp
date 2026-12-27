@@ -10,6 +10,7 @@ import { resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { root } from './config.js';
 import { offeredTools } from './toolsets.js';
+import { COLORS, PICTURES, label, changesTheme, chooseTheme, describeTheme } from './chat-themes.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { publicMessage, messageDeliveryStatus, mediaInfo, mediaThumbnail, mediaToolResult,parsePages,PAGE_SPEC,MEDIA_LIMIT,MEDIA_LIMITED,MEDIA_SIZE,INLINE_MEDIA_LIMIT,MEDIA_CHUNK_SIZE } from './media.js';
 import { MediaFiles } from './media-files.js';
@@ -149,7 +150,7 @@ export class Bridge {
       // Name: your saved contact name first, then the chat's own name (group subject, or the name the person
       // set on WhatsApp), then their WhatsApp profile name.
       const contacts=new Map(s.list('contacts').map(c=>[c.id,c]));
-      return s.list('chats').filter(c=>this.permitted(c.id)&&c.id!=='status@broadcast').map(c=>({id:c.id,name:(c.id.endsWith('@g.us')?c.name:contacts.get(c.id)?.name) || c.name || contacts.get(c.id)?.notify || contacts.get(c.id)?.verifiedName,unreadCount:c.unreadCount||0,conversationTimestamp:toSeconds(c.conversationTimestamp) || undefined,preview:typeof c.preview==='string'?c.preview.slice(0,200):undefined}))
+      return s.list('chats').filter(c=>this.permitted(c.id)&&c.id!=='status@broadcast').map(c=>({id:c.id,name:(c.id.endsWith('@g.us')?c.name:contacts.get(c.id)?.name) || c.name || contacts.get(c.id)?.notify || contacts.get(c.id)?.verifiedName,unreadCount:c.unreadCount||0,conversationTimestamp:toSeconds(c.conversationTimestamp) || undefined,preview:typeof c.preview==='string'?c.preview.slice(0,200):undefined,...(c.theme&&!c.theme.reset?{theme:c.theme}:{})}))
         .filter(c=>JSON.stringify([c.name,c.id]).toLowerCase().includes(query.toLowerCase())).sort((a,b)=>(b.conversationTimestamp||0)-(a.conversationTimestamp||0)).slice(offset,offset+limit);
     });
     add('list_contacts','Search saved contacts and synced direct chats by name, WhatsApp ID or full phone number with country code. Returns public contact details only; use get_contact_info for the full contact card.',{query:z.string().default(''),limit,offset},({query,limit,offset})=>{
@@ -347,6 +348,12 @@ export class Bridge {
     add('delete_contact','Delete a saved contact (the chat and its messages stay). Pass confirm: true.',{chat,confirm:z.literal(true)},async a=>{const c=person(a.chat);await w.connected().removeContact(c);const old=s.getRow('contacts',c);if(old)s.put('contacts',{id:c,name:undefined});return {id:c,status:'contact_deleted'};},{write:true,destructive:true});
     add('block_contact','Block or unblock a person. A blocked person cannot call you or send you messages.',{chat,blocked:z.boolean()},async a=>{const c=person(a.chat);await w.connected().updateBlockStatus(c,a.blocked?'block':'unblock');s.put('chats',{id:c,blocked:a.blocked});return {id:c,blocked:a.blocked};},{write:true,destructive:true,idempotent:true});
     add('set_disappearing_messages','Turn disappearing messages off, or set new messages in this chat to disappear after 24 hours, 7 days or 90 days.',{chat,duration:z.enum(['off','24h','7d','90d'])},async a=>{const seconds=DURATIONS[a.duration];await w.send(a.chat,{disappearingMessagesInChat:seconds||false});s.put('chats',{id:a.chat,ephemeralExpiration:seconds});return {chat:a.chat,disappearing:a.duration};},{write:true,idempotent:true});
+    add('set_chat_theme','Change how a chat looks in WhatsApp for EVERYONE in it (bubble color and background picture), like Chat theme > Everyone. The other people see the change and WhatsApp tells them. With only chat, lists the colors, the pictures and the current theme. Give a color, a picture or both; reset: true goes back to the default. WhatsApp is still rolling shared themes out, so older apps may not show one. It cannot set a theme for the user alone.',{chat,color:z.string().min(1).max(60).optional(),picture:z.string().min(1).max(80).optional(),reset:z.boolean().optional()},async a=>{
+      if(!/@(s\.whatsapp\.net|lid|g\.us)$/.test(a.chat))throw new Error('Select a person or a group chat');
+      if(!changesTheme(a))return {chat:a.chat,current:s.getChat(a.chat)?.theme||null,colors:COLORS.map(label),pictures:PICTURES.map(label)};
+      const theme=chooseTheme(a),sent=await w.setChatTheme(a.chat,theme);
+      return {chat:a.chat,theme:describeTheme(theme),status:sent.status};
+    },{write:true,idempotent:true});
     add('clear_chat','Clear every message in a chat for you (the chat stays, other people keep their copies). Starred messages are cleared too. Also removes Relay\'s synced copy. Pass confirm: true.',{chat,confirm:z.literal(true)},async a=>{
       const last=s.messages({chat:a.chat,limit:1})[0];if(!last)throw new Error('This chat has no synced messages to clear');
       await w.connected().chatModify({clear:true,lastMessages:[{key:last.key,messageTimestamp:last.timestamp}]},a.chat);
