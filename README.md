@@ -268,7 +268,9 @@ Each template has instructions for installing it by hand at the top. Logs go to 
 
 <a href="https://cursor.com/install-mcp?name=whatsapp&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsInJlbGF5LXdoYXRzYXBwLW1jcCIsIm1jcCJdfQ%3D%3D"><img src="https://cursor.com/deeplink/mcp-install-dark.svg" alt="Add Relay to Cursor" height="32"></a>
 
-1. Run `npx relay-whatsapp-mcp` once, create your account and link WhatsApp (steps 1–2 of the [Quickstart](#quickstart-with-npx)). On some computers the app is called **Grok Build**; it is the same app and uses the same settings.
+On some computers Cursor is called **Grok Build**. It is the same app and uses the same settings.
+
+1. Run `npx relay-whatsapp-mcp` once, create your account and link WhatsApp (steps 1–2 of the [Quickstart](#quickstart-with-npx)).
 2. Add Relay to Cursor, whichever way is easiest:
    - **Dashboard:** Connections → **Add to Cursor**. Best choice: it writes full paths, so it works even when Cursor can't find `npx`.
    - **The button above:** Cursor asks you to confirm, then installs the server.
