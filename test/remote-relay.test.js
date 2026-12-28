@@ -33,10 +33,10 @@ test('private relay discovery exposes every real schema and rejects unauthorized
   const {broker,request,owner,catalog,env}=fixture(t);
   assert.equal((await broker.handle(request('/mcp',{jsonrpc:'2.0',id:1,method:'tools/list'}))).status,403);
   assert.equal((await broker.handle(request('/mcp',{jsonrpc:'2.0',id:1,method:'tools/list'},{'oai-authenticated-user-email':'someone-else@example.test'}))).status,403);
-  const result=await (await owner({jsonrpc:'2.0',id:1,method:'tools/list'})).json();assert.equal(result.result.tools.length,69);assert.deepEqual(result.result.tools,catalog);
+  const result=await (await owner({jsonrpc:'2.0',id:1,method:'tools/list'})).json();assert.equal(result.result.tools.length,71);assert.deepEqual(result.result.tools,catalog);
   assert.ok(result.result.tools.find(t=>t.name==='analyze_media').inputSchema.properties.mode.enum.includes('cache'));
   const claude=await broker.handle(request('/mcp',{jsonrpc:'2.0',id:2,method:'tools/list'},{'X-Relay-Client-Key':env.WA_CLIENT_KEY}));assert.equal(claude.status,200);
-  const external=await broker.handle(request('/whatsapp/mcp',{jsonrpc:'2.0',id:3,method:'tools/list'},{'X-Relay-Client-Key':env.WA_CLIENT_KEY}));assert.equal(external.status,200);assert.equal((await external.json()).result.tools.length,69);
+  const external=await broker.handle(request('/whatsapp/mcp',{jsonrpc:'2.0',id:3,method:'tools/list'},{'X-Relay-Client-Key':env.WA_CLIENT_KEY}));assert.equal(external.status,200);assert.equal((await external.json()).result.tools.length,71);
   assert.equal((await owner(null)).status,400);
 });
 test('Mac agent and hosted relay forward a harmless MCP call with encrypted queue records and no duplicate execution',async t=>{
@@ -224,6 +224,25 @@ test('a write claimed by a device that goes silent is never handed to another de
   assert.equal(stolen,0);assert.equal(db.raw.prepare('SELECT status FROM wa_relay_jobs').get().status,'claimed');
   clock.now+=8000;
   const result=await (await pending).json();assert.match(result.result.content[0].text,/may have executed/);
+});
+test('send approval holds during failover: a standby that cannot ask never gets anything that writes',async t=>{
+  const {poll,owner,complete,clock}=clocked(t),mac=randomUUID(),tablet=randomUUID();
+  const call=(name,args={})=>owner({jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}}).then(r=>r.json());
+  const serve=async(device,extra)=>{for(let i=0;i<200;i++){const {jobs}=await poll(device,extra);if(jobs.length)return jobs;await new Promise(r=>setTimeout(r,2));if(stop)return [];}return [];};
+  const on={role:'primary',bridge:{state:'connected',sendApproval:true}},old={bridge:{state:'connected'}};let stop=false;
+  const send=async(device,extra)=>{stop=false;const answer=call('send_message',{chat:'15550100001@s.whatsapp.net',text:'Hi'}).finally(()=>{stop=true;});const jobs=await serve(device,extra);if(jobs.length)await complete(device,jobs[0],{jsonrpc:'2.0',id:1,result:{content:[{type:'text',text:'sent by '+(device===mac?'mac':'tablet')}]}});return {jobs:jobs.length,text:(await answer).result.content[0].text};};
+  // Approval off (or never reported): the standby works as before.
+  await poll(mac,{role:'primary',bridge:{state:'connected',sendApproval:false}});assert.equal((await send(tablet,old)).text,'sent by tablet');
+  // On: the primary (which asks the owner itself) still gets sends; the old standby gets none, even after many polls.
+  await poll(mac,on);assert.equal((await send(mac,on)).text,'sent by mac');
+  for(let i=0;i<20;i++){clock.now+=5000;await poll(tablet,old);}
+  const blocked=await send(tablet,old);assert.equal(blocked.jobs,0);assert.match(blocked.text,/Nothing was sent or changed.*send approval/);
+  // A standby can't switch the rule off, reading still works there, and one that has approval on may send.
+  assert.equal((await send(tablet,{role:'standby',bridge:{state:'connected',sendApproval:false}})).jobs,0);
+  stop=false;const chats=call('list_chats');const read=await serve(tablet,old);assert.equal(read.length,1);await complete(tablet,read[0],{jsonrpc:'2.0',id:1,result:{content:[{type:'text',text:'[]'}]}});assert.equal((await chats).result.content[0].text,'[]');
+  assert.equal((await send(tablet,{role:'standby',bridge:{state:'connected',sendApproval:true}})).text,'sent by tablet');
+  // The owner turns it off on the primary: the standby may send again.
+  await poll(mac,{role:'primary',bridge:{state:'connected',sendApproval:false}});assert.equal((await send(tablet,old)).text,'sent by tablet');
 });
 test('idle polls write only the shared state row, which still moves every time for the standby',async t=>{
   const {poll,owner,db,clock}=clocked(t),mac=randomUUID(),phone=randomUUID();

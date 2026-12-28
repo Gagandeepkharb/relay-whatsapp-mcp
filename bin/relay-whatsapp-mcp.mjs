@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { autoUpdatesEnabled, defaultDataDir, home, loadEnv, packageDir } from '../src/paths.js';
 import { readActiveUpdate } from '../src/managed-updates.js';
+import { nodeNotice, nodeSupported, tooOld } from '../src/node-check.js';
 
 const COMMANDS = {
   setup: ['setup.mjs', 'create .env with fresh keys and print your AI client configs'],
@@ -31,6 +32,10 @@ if (name === 'help' || name === '--help' || name === '-h') {
 }
 if (name === '--version' || name === '-v') { console.log(version); process.exit(0); }
 if (!Object.hasOwn(COMMANDS, name)) { console.error(`Unknown command "${name}". Run: npx relay-whatsapp-mcp help`); process.exit(2); }
+
+// Without this, an old Node.js stops with "No such built-in module: node:sqlite". The doctor explains it by itself.
+if (!nodeSupported() && name !== 'doctor') { console.error(tooOld()); process.exit(1); }
+if (name === 'start' && /security fixes/.test(nodeNotice())) console.error(nodeNotice() + ': https://nodejs.org');
 
 if (name === 'start' || name === 'mcp') loadEnv();
 const target = name === 'start' && autoUpdatesEnabled() && !rest.includes('--demo')

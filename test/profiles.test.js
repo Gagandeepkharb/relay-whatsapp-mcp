@@ -44,7 +44,7 @@ test('profiles: each WhatsApp gets its own folder and data, and the list survive
   assert.throws(() => profiles.get('../../etc'), /No WhatsApp profile/);
 
   // Messages sent through one profile stay in that profile.
-  const router = new ProfileRouter(profiles);
+  const router = new ProfileRouter(profiles); router.approvals.setEnabled(false);
   await router.call('send_message', { chat: ALEX, text: 'from work', profile: 'Work' });
   await router.call('send_message', { chat: ALEX, text: 'from main' });
   const texts = async p => (await router.call('get_messages', { chat: ALEX, limit: 50, ...(p ? { profile: p } : {}) })).map(m => m.text);
@@ -106,6 +106,7 @@ test('profiles over HTTP: dashboard routes pick a profile, and one MCP connectio
   assert.equal(profiles.get('main').bridge.wa.state, 'connected');
   await post('/api/connect?profile=' + shop.id, {});
 
+  await fetch(base + '/api/send-approval', { method: 'POST', headers: { ...auth, 'X-Relay-Client': 'dashboard' }, body: '{"enabled":false}' });
   // The dashboard's tool route honours ?profile=, and an explicit profile argument wins.
   await post('/api/tools/send_message?profile=' + shop.id, { chat: ALEX, text: 'shop hello' });
   const shopMsgs = (await (await post('/api/tools/get_messages', { chat: ALEX, limit: 50, profile: 'Shop' })).json()).result.map(m => m.text);
@@ -118,7 +119,7 @@ test('profiles over HTTP: dashboard routes pick a profile, and one MCP connectio
   await client.connect(new StreamableHTTPClientTransport(new URL(base + '/mcp'), { requestInit: { headers: { Authorization: 'Bearer ' + config.token } } }));
   t.after(() => client.close());
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 69);
+  assert.equal(tools.length, 71);
   assert.ok(tools.filter(x => x.name !== 'list_profiles').every(x => x.inputSchema.properties.profile), 'every tool takes profile');
   const listed = JSON.parse((await client.callTool({ name: 'list_profiles', arguments: {} })).content[0].text);
   assert.deepEqual(listed.map(p => p.name), ['Main', 'Shop']);

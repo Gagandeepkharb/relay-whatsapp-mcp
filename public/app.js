@@ -14,7 +14,8 @@ async function api(path,body){
   const response=await fetch(withProfile(path),{method:body===undefined?'GET':'POST',headers:{...authHeaders(),...(body!==undefined?{'Content-Type':'application/json'}:{})},body:body!==undefined?JSON.stringify(body):undefined});
   const result=await response.json();if(!response.ok){if(response.status===401)lock(false);throw new Error(result.error || 'Request failed');}return result;
 }
-const authHeaders=()=>token?{Authorization:'Bearer '+token}:{};
+// X-Relay-Client marks the owner's own dashboard: its sends need no approval (src/send-approval.js).
+const authHeaders=()=>({'X-Relay-Client':'dashboard',...(token?{Authorization:'Bearer '+token}:{})});
 const withProfile=path=>path+(path.includes('?')?'&':'?')+'profile='+encodeURIComponent(profile);
 async function tool(name,args={}){return (await api('/api/tools/'+name,args)).result;}
 function guarded(fn){return (...args)=>{if(args[0]?.type==='submit')args[0].preventDefault();return Promise.resolve().then(()=>fn(...args)).catch(e=>toast(e.message));};}
@@ -26,7 +27,7 @@ function lock(signOut=true){signOut=signOut!==false;streamAbort?.abort();clearTi
 function resetWorkspace(){
   clearQuickReplies();
   profile='main';try{localStorage.setItem('relay-profile',profile);}catch{}
-  streamAbort?.abort();clearTimeout(refreshTimer);selected=null;replyTo=null;editing=null;events=[];chats=[];$('#message-input').value='';$('#reply-bar').hidden=true;
+  streamAbort?.abort();clearTimeout(refreshTimer);selected=null;replyTo=null;editing=null;events=[];chats=[];paintTheme();$('#theme-dialog').close();$('#message-input').value='';$('#reply-bar').hidden=true;
   $('#view-inbox').classList.remove('chat-open');$('#search-results').hidden=true;$('#messages').hidden=false;$('#chat-list').innerHTML='';
   $('#chat-header').innerHTML='<div><span class="eyebrow">YOUR INBOX, IN SYNC</span><h2>Select a conversation</h2></div>';
   $('#messages').innerHTML='<div class="empty"><div class="empty-symbol">↗</div><h2>Choose a conversation.</h2><p>Showing chats for this account.</p></div>';
@@ -257,7 +258,7 @@ fillCountries();paintRules();
 if(token)openWorkspace().catch(e=>{$('#login-error').textContent=e.message;lock();});
 else showAuth().catch(e=>{$('#auth-loading').hidden=true;$('#login-error').textContent='Could not reach your bridge: '+e.message;});
 async function refreshChats(){const asked=profile,list=await tool('list_chats',{limit:500});if(asked!==profile)return; // answer for a profile we've left
-  chats=list;$('#chat-count').textContent=chats.length;renderChats();}
+  chats=list;$('#chat-count').textContent=chats.length;renderChats();paintTheme();}
 function renderChats(){
   const query=$('#chat-search').value.toLowerCase();const filtered=chats.filter(c=>(!unread||Number(c.unreadCount)>0)&&[c.name,c.id].join(' ').toLowerCase().includes(query));
   $('#chat-list').innerHTML=filtered.length?filtered.map(c=>`<button class="chat-item ${c.id===selected?'active':''}" data-chat="${escape(c.id)}"><span class="avatar ${c.id.endsWith('@g.us')?'group':''}">${escape((c.name || c.id).split(' ').slice(0,2).map(s=>s[0]).join('').toUpperCase())}</span><span class="chat-copy"><span class="chat-name-row"><span class="chat-name">${escape(c.name || label(c.id))}</span><span class="chat-time">${time(c.conversationTimestamp)}</span></span><span class="chat-preview">${escape(c.preview || (c.id.endsWith('@g.us')?'Group conversation':'Start a conversation'))}</span></span>${c.unreadCount>0?`<span class="unread-badge">${escape(c.unreadCount)}</span>`:''}</button>`).join(''):'<div class="blank-state">No conversations here yet.<br>Pair WhatsApp to sync your chats.</div>';
@@ -276,8 +277,8 @@ async function selectChat(chat){
   if(selecting){selecting=null;paintSelectBar();}closeMenu();
   if(selected && selected!==chat && $('#message-input').value.trim() && !confirm('Switch conversations and discard the text in the composer? Save a draft first if you want to keep it.'))return;
   selected=chat;pageSize=100;replyTo=null;editing=null;$('#message-input').value='';clearReply();showView('inbox');$('#view-inbox').classList.add('chat-open');$('#messages').hidden=false;$('#search-results').hidden=true;
-  $('#chat-header').innerHTML=`<div><span class="eyebrow">${chat.endsWith('@g.us')?'GROUP CONVERSATION':'DIRECT CONVERSATION'}</span><h2 title="Back to chats on mobile">${escape(name(chat))}</h2></div><button id="export" class="quiet">Export ↓</button>`;
-  $('#chat-header h2').onclick=()=>$('#view-inbox').classList.remove('chat-open');$('#export').onclick=guarded(exportChat);renderChats();paintStatus();await refreshMessages(true);
+  $('#chat-header').innerHTML=`<div><span class="eyebrow">${chat.endsWith('@g.us')?'GROUP CONVERSATION':'DIRECT CONVERSATION'}</span><h2 title="Back to chats on mobile">${escape(name(chat))}</h2></div><div class="header-actions"><button id="chat-theme" class="quiet" ${state.readOnly?'hidden':''}>Theme</button><button id="export" class="quiet">Export ↓</button></div>`;
+  $('#chat-header h2').onclick=()=>$('#view-inbox').classList.remove('chat-open');$('#export').onclick=guarded(exportChat);$('#chat-theme').onclick=guarded(openTheme);paintTheme();renderChats();paintStatus();await refreshMessages(true);
 }
 async function refreshMessages(scroll=false){
   if(!selected)return;const chat=selected;const messages=await tool('get_messages',{chat,limit:pageSize});if(selected!==chat)return;
@@ -429,6 +430,101 @@ $('#composer').addEventListener('submit',guarded(async e=>{
   try{await tool(editing?'edit_message':'send_message',editing?{chat,id:editing,text}:{chat,text,...(replyTo?{replyTo}:{}),requestId:crypto.randomUUID()});$('#message-input').value='';clearReply();await refreshMessages(true);await refreshChats();toast(state.demo?'Saved in demo chat':'Message submitted');}finally{paintStatus();}
 }));
 $('#message-input').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();if(!$('#send').disabled)$('#composer').requestSubmit();}});
+// ----- Chat theme: bubble color and wallpaper, for everyone in the chat -----
+// Close matches of WhatsApp's bubble colors: [bubble, chat background]. WhatsApp's own pictures show only in WhatsApp.
+const THEME_COLORS={'Default':['#dfebd0','#f8faf8'],'WhatsApp-Green':['#1fa855','#e9f6ec'],'Pearl-Indigo':['#5b55d6','#ecebfa'],'Tyrian-Purple':['#8a3f94','#f5eaf6'],'Sunset-Orange':['#d9694a','#fbeee9'],'Merino-Teal':['#2f8078','#e8f4f2'],'Royal-Blue':['#3563dc','#e9effc'],'Dark-Cerulean':['#1c5a80','#e7f0f5'],
+  'Charcoal-Green':['#3d4f49','#ebefed'],'Persian-Plum':['#6d2432','#f6e9eb'],'Dune-Mono':['#3a3632','#f0ece7'],'Default-Blue':['#1f74d1','#e8f1fb'],'Default-Mono':['#2b2f31','#eeefef'],'Sky-Blue':['#2f8fc9','#e7f4fb'],'Brown':['#7a5240','#f4ece8'],'Cream':['#efe3c4','#fbf8f0'],'Emerald':['#14805a','#e6f5ee'],
+  'Lemon':['#f3e27a','#fdfaea'],'Lime':['#c3e36a','#f6fbe8'],'Pink':['#d8508c','#fcebf2'],'Red':['#c93a3a','#fbeaea'],'Sunrise-Orange':['#e88a2e','#fdf1e5'],'Warm-Yellow':['#f1c84c','#fdf7e5']};
+const themeInk=hex=>{const [r,g,b]=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));return r*.299+g*.587+b*.114>150?'#192c29':'#fff';};
+const themeKey=text=>String(text||'').toLowerCase().replace(/@.*$/,'').replace(/[^a-z0-9]+/g,' ').trim(),themeColor=text=>Object.keys(THEME_COLORS).find(k=>themeKey(k)===themeKey(text));
+function themeOn(element,theme){
+  const id=themeColor(theme?.color),known=id&&id!=='Default'?THEME_COLORS[id]:null,back=/^#[0-9a-f]{6}$/i.test(theme?.background?.light||'')?theme.background.light:null,paper=back||known?.[1];
+  for(const [key,value] of [['--bubble',known?.[0]],['--bubble-ink',known&&themeInk(known[0])],['--chat-paper',paper]])value?element.style.setProperty(key,value):element.style.removeProperty(key);
+  element.classList.toggle('themed',Boolean(paper));element.classList.toggle('dark-paper',Boolean(back)&&themeInk(back)==='#fff');
+}
+function paintTheme(){themeOn($('#messages'),chats.find(c=>c.id===selected)?.theme);}
+let themeSession=0;
+// Drawn again as a JPEG: smaller, and without the place, camera and time that a photo file can carry. Everyone in the chat gets it.
+async function wallpaperPhoto(file){
+  const url=URL.createObjectURL(file),image=new Image();
+  try{
+    await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=()=>reject(new Error('This browser can’t open that photo. Try a JPEG or PNG.'));image.src=url;});
+    const scale=Math.min(1,2560/Math.max(image.naturalWidth,image.naturalHeight)),canvas=document.createElement('canvas'),c=canvas.getContext('2d');
+    canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
+    c.fillStyle='#fff';c.fillRect(0,0,canvas.width,canvas.height);c.drawImage(image,0,0,canvas.width,canvas.height);
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.88));if(!blob)throw new Error('That photo could not be prepared.');
+    const small=document.createElement('canvas');small.width=480;small.height=Math.max(1,Math.round(480*canvas.height/canvas.width));small.getContext('2d').drawImage(canvas,0,0,small.width,small.height);
+    return {file:new File([blob],'wallpaper.jpg',{type:'image/jpeg'}),url:small.toDataURL('image/jpeg',.8)};
+  }finally{URL.revokeObjectURL(url);}
+}
+async function openTheme(){
+  if(!selected)return;
+  const session=++themeSession,chat=selected,owner=profile,here=()=>session===themeSession&&selected===chat&&profile===owner;
+  const choices=await tool('set_chat_theme',{chat});if(!here())return;
+  const touched=new Set();let whole=null,photo=null; // what the owner changed here, the saved theme they started from, and their own photo
+  const box=$('#theme-photo');box.value='';
+  const wallpaper=$('#theme-wallpaper'),custom=$('#theme-custom'),pattern=$('#theme-pattern'),group=(title,options)=>{const g=document.createElement('optgroup');g.label=title;g.append(...options);return g;};
+  $('#theme-note').textContent='Everyone in “'+name(chat)+'” sees the new theme, and WhatsApp tells them it changed. Older versions of WhatsApp may not show it.';
+  $('#theme-error').textContent='';$('#theme-name').value='';
+  $('#theme-colors').replaceChildren(...choices.colors.map(text=>{
+    const wrap=document.createElement('label'),input=document.createElement('input'),dot=document.createElement('span');
+    input.type='radio';input.name='theme-color';input.value=text;input.setAttribute('aria-label',text);
+    wrap.title=text;dot.style.background=THEME_COLORS[themeColor(text)]?.[0]||'#ccc';wrap.append(input,dot);return wrap;
+  }));
+  wallpaper.replaceChildren(new Option('Plain','plain'),new Option('My own color…','custom'),new Option('My own photo…','photo'),group('Colors',Object.keys(choices.backgrounds).map(n=>new Option(n,'color:'+n))),group('WhatsApp pictures',choices.pictures.map(n=>new Option(n,'picture:'+n))));
+  // What the controls say now, as tool arguments.
+  const chosen=()=>{
+    const [kind,value]=wallpaper.value.split(/:(.*)/s),args={color:$('#theme-colors input:checked')?.value||'Default'};
+    if(kind==='keep'||kind==='photo')return args;if(kind==='picture')args.picture=value;else{args.background=kind==='color'?value:kind==='custom'?custom.value:'plain';args.pattern=pattern.checked;}
+    return args;
+  };
+  // Only what changed is sent, so the rest of the theme stays exactly as it is.
+  const changes=()=>{
+    const a=chosen(),out=whole?{theme:whole}:{};
+    if(touched.has('color'))out.color=a.color;
+    if(touched.has('wallpaper')){if(a.picture)out.picture=a.picture;else if(a.background)out.background=a.background;else if(wallpaper.value==='photo'&&!photo)throw new Error('Choose a photo first.');}
+    if(a.pattern!==undefined&&(touched.has('pattern')||out.background))out.pattern=a.pattern;
+    if(!Object.keys(out).length&&!(photo&&wallpaper.value==='photo'))throw new Error('Choose a color, a wallpaper or a saved theme first.');
+    return out;
+  };
+  const preview=()=>{
+    const a=chosen(),light=a.background?.startsWith('#')?a.background:choices.backgrounds[a.background];
+    custom.hidden=wallpaper.value!=='custom';box.hidden=wallpaper.value!=='photo';
+    const mine=photo&&!box.hidden;$('#theme-preview').classList.toggle('photo',Boolean(mine));$('#theme-preview').style.backgroundImage=mine?`url(${photo.url})`:'';$('#theme-pattern-row').hidden=!a.background;$('#theme-picture-note').hidden=!a.picture;
+    themeOn($('#theme-preview'),{color:a.color,...(light?{background:{light}}:{})});
+  };
+  const show=theme=>{
+    const known=theme&&!theme.reset?theme:{},color=[...$('#theme-colors').querySelectorAll('input')].find(i=>themeKey(i.value)===themeKey(known.color||'Default'));
+    for(const i of $('#theme-colors').querySelectorAll('input'))i.checked=i===color&&(known.color||!theme);
+    wallpaper.querySelector('option[value=keep]')?.remove();const keep=theme&&!theme.reset&&!known.picture&&!known.background&&known.pattern===undefined;if(keep)wallpaper.prepend(new Option(known.photo?'The photo in this chat':'As it is now','keep'));
+    const picture=known.picture&&choices.pictures.find(n=>themeKey(n)===themeKey(known.picture)),back=known.background,named=back&&Object.keys(choices.backgrounds).find(n=>choices.backgrounds[n]===back.light&&back.dark!==back.light);
+    if(back&&!named)custom.value=back.light.toLowerCase();
+    wallpaper.value=keep?'keep':picture?'picture:'+picture:named?'color:'+named:back?'custom':'plain';pattern.checked=known.pattern??true;preview();
+  };
+  // A saved theme starts from the chat's look (or the saved theme picked here), so nothing that isn't shown gets lost.
+  const toSave=()=>{if(wallpaper.value==='photo'||wallpaper.value==='keep')throw new Error('A photo can’t be saved in a theme. Choose a color or a picture as the wallpaper.');return {chat,...(touched.size||whole?changes():choices.current&&!choices.current.reset?{}:chosen())};};
+  let saved=choices.saved;
+  const listSaved=()=>{$('#theme-saved').replaceChildren(new Option(saved.length?'Choose a saved theme…':'None saved yet',''),...saved.map(t=>new Option(t.name,t.name)));$('#theme-saved').disabled=!saved.length;$('#theme-delete').hidden=true;};
+  const buttons=[...$('#theme-form').querySelectorAll('button:not(.dialog-close),input,select')],enable=on=>{buttons.forEach(b=>{b.disabled=!on;});if(on)$('#theme-saved').disabled=!saved.length;};
+  // An answer that arrives after the owner moved on must not touch the dialog of another chat.
+  const run=async work=>{enable(false);$('#theme-error').textContent='';try{await work();}catch(error){if(here())$('#theme-error').textContent=error.message;else toast(error.message);}finally{if(here())enable(true);}};
+  const refreshSaved=async(pick='')=>{if(!here())return;const next=(await tool('set_chat_theme',{chat})).saved;if(!here())return;saved=next;listSaved();$('#theme-saved').value=pick;pickSaved();};
+  const pickSaved=()=>{const t=saved.find(x=>x.name===$('#theme-saved').value);$('#theme-delete').hidden=!t;if(t)show(t.theme);else show(choices.current);touched.clear();whole=t?.name||null;};
+  $('#theme-saved').onchange=pickSaved;
+  $('#theme-save').onclick=()=>run(async()=>{const r=await tool('saved_themes',{action:'save',name:$('#theme-name').value,...toSave()});$('#theme-name').value='';await refreshSaved(r.name);toast(r.replaced?'Saved theme replaced':'Theme saved');});
+  $('#theme-delete').onclick=()=>run(async()=>{const n=$('#theme-saved').value;if(!n||!confirm('Delete your saved theme “'+n+'”?'))return;await tool('saved_themes',{action:'delete',name:n});await refreshSaved();toast('Saved theme deleted');});
+  const send=pick=>run(async()=>{const args=pick();if(!args.reset&&photo&&wallpaper.value==='photo'){args.photo=(await uploadFile(chat,photo.file)).fileId;if(!here())throw new Error('Stopped: the theme was not changed.');}await tool('set_chat_theme',{chat,...args});if(here())$('#theme-dialog').close();toast(args.reset?'Theme reset for everyone':'Theme changed for everyone');await refreshChats();});
+  const edit=part=>()=>{touched.add(part);preview();};
+  $('#theme-colors').onchange=edit('color');wallpaper.onchange=custom.oninput=edit('wallpaper');pattern.onchange=edit('pattern');
+  box.onchange=()=>run(async()=>{const file=box.files[0];photo=null;preview();if(!file)return;const made=await wallpaperPhoto(file);if(!here())return;photo=made;touched.add('wallpaper');preview();});
+  // Everyone sees the change, so only the button sends: Enter in a field must not. In the name field it saves.
+  $('#theme-form').onkeydown=event=>{if(event.key!=='Enter'||event.isComposing||event.target.tagName==='BUTTON'||event.target.type==='file')return;event.preventDefault();if(event.target.id==='theme-name')$('#theme-save').click();};
+  $('#theme-form').onsubmit=event=>{event.preventDefault();return send(changes);};
+  $('#theme-reset').onclick=()=>send(()=>({reset:true}));
+  $('#theme-dialog').onclose=()=>{if(here())++themeSession;}; // closing while a photo is still uploading stops the change
+  $('#theme-form .dialog-close').onclick=()=>$('#theme-dialog').close();
+  enable(true);listSaved();show(choices.current);$('#theme-dialog').showModal();
+}
 const quickDialog = $('#quick-dialog');
 let quickSession = 0;
 function clearQuickReplies() {
@@ -593,15 +689,19 @@ $('#vl-list').addEventListener('click',guarded(async e=>{
   else if(action==='use'){const n=row.querySelector('.vl-speaker')?.value,v=vl.data.voices.find(x=>x.id===row.dataset.id);await tool('voice_settings',{voice:row.dataset.id+(v.speakers>1?'@'+(Number(n)||0):'')});toast('This voice will be used for voice notes');vl.key='';await vlLoad();loadVoiceInfo();}
   else if(action==='remove'){if(!confirm('Remove this voice from this computer? You can download it again later.'))return;await api('/api/voices/remove',{id:row.dataset.id});vl.key='';await vlLoad();}
 }));
+async function uploadFile(chat,file,mime=file.type){
+  const upload=await tool('create_media_upload',{chat,sizeBytes:file.size,mimeType:mime,filename:file.name});
+  for(let offset=0;offset<file.size;offset+=1024*1024){
+    const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.onerror=reject;reader.readAsDataURL(file.slice(offset,offset+1024*1024));});
+    await tool('upload_media_chunk',{fileId:upload.fileId,offset,base64:data});toast('Uploading: '+Math.min(100,Math.round((offset+1024*1024)/file.size*100))+'%');
+  }
+  return upload;
+}
 $('#file-input').addEventListener('change',guarded(async()=>{
   const file=$('#file-input').files[0];$('#file-input').value='';if(!file||!selected)return;
   const chat=selected,caption=$('#message-input').value;if(!confirm(`Send ${file.name} to ${name(chat)}?`))return;
   const mime=file.type||'application/octet-stream',category=mime.split('/')[0],kind=['image','video','audio'].includes(category)?category:'document';
-  const upload=await tool('create_media_upload',{chat,sizeBytes:file.size,mimeType:mime,filename:file.name});
-  for(let offset=0;offset<file.size;offset+=1024*1024){
-    const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.onerror=reject;reader.readAsDataURL(file.slice(offset,offset+1024*1024));});
-    await tool('upload_media_chunk',{fileId:upload.fileId,offset,base64:data});toast('Uploading attachment: '+Math.min(100,Math.round((offset+1024*1024)/file.size*100))+'%');
-  }
+  const upload=await uploadFile(chat,file,mime);
   await tool('send_media',{chat,fileId:upload.fileId,mimeType:mime,filename:file.name,kind,caption});if(selected===chat)$('#message-input').value='';toast('Attachment submitted');await refreshMessages(true);
 }));
 function download(blob,filename){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=filename.replace(/[\x00-\x1f/\\]/g,'_');a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
@@ -775,3 +875,6 @@ async function startEvents(){
 }
 // The page's security policy blocks inline onclick, so every dialog's × is handled here.
 document.addEventListener('click',e=>{const b=e.target.closest?.('.dialog-close');if(b)b.closest('dialog')?.close();});
+
+// Sends from the AI waiting for the owner's approval: a count on the Send approvals link.
+setInterval(()=>{if($('#workspace').hidden||document.hidden)return;api('/api/send-approval').then(s=>{const n=s.pending.length,badge=$('#approval-count');badge.textContent=String(n);badge.hidden=n===0;}).catch(()=>{});},5000);

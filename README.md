@@ -1,12 +1,12 @@
 # Relay
 
-**Your WhatsApp, as 69 MCP tools for Claude and ChatGPT: self-hosted, failover-ready, and free to run.**
+**Your WhatsApp, as 71 MCP tools for Claude and ChatGPT: self-hosted, failover-ready, and free to run.**
 
 [![CI](https://github.com/viaanshetty3-debug/relay-whatsapp-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/viaanshetty3-debug/relay-whatsapp-mcp/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node.js ≥ 22.13](https://img.shields.io/badge/node-%E2%89%A5%2022.13-339933.svg?logo=node.js&logoColor=white)](https://nodejs.org)
 [![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey.svg)](#auto-start-on-login)
-[![MCP tools](https://img.shields.io/badge/MCP%20tools-69-8A2BE2.svg)](#tool-reference)
+[![MCP tools](https://img.shields.io/badge/MCP%20tools-71-8A2BE2.svg)](#tool-reference)
 [![Security policy](https://img.shields.io/badge/security-policy-green.svg)](SECURITY.md)
 [![npm](https://img.shields.io/npm/v/relay-whatsapp-mcp.svg)](https://www.npmjs.com/package/relay-whatsapp-mcp)
 [![Relay MCP server on Glama](https://glama.ai/mcp/servers/viaanshetty3-debug/relay-whatsapp-mcp/badges/score.svg)](https://glama.ai/mcp/servers/viaanshetty3-debug/relay-whatsapp-mcp)
@@ -112,7 +112,7 @@ You don't need the hosted part: a single bridge with Claude Desktop or Claude Co
 
 ## Why Relay
 
-### 69 WhatsApp tools, not just "send a message"
+### 71 WhatsApp tools, not just "send a message"
 Read and search history, follow live events with a durable cursor, download and **analyse attachments of any size** (local transcription, PDF/OCR, video frames, optional local vision), send and reply, edit, delete, react, forward, polls, drafts, scheduled messages, groups and presence. [Full reference ↓](#tool-reference)
 
 ### Failover in about 4–6 seconds, never sending twice
@@ -126,6 +126,7 @@ Incoming WhatsApp content is written by other people, so Relay treats it as **da
 - Attachment and analysis results are labelled as untrusted content.
 - Writes happen only through explicit, schema-validated tool calls. `READ_ONLY=true` turns off every outgoing action, and `ALLOWED_CHATS` limits which chats the AI can see at all.
 - Reading never sends read receipts, so an AI browsing your chats doesn't reveal that you've seen them.
+- **Send approval**, on by default: nothing your AI sends goes out until you press Send (see below).
 
 These measures reduce the risk; they can't make a language model immune to manipulation. See [SECURITY.md](SECURITY.md).
 
@@ -267,6 +268,8 @@ Each template has instructions for installing it by hand at the top. Logs go to 
 
 <a href="https://cursor.com/install-mcp?name=whatsapp&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsInJlbGF5LXdoYXRzYXBwLW1jcCIsIm1jcCJdfQ%3D%3D"><img src="https://cursor.com/deeplink/mcp-install-dark.svg" alt="Add Relay to Cursor" height="32"></a>
 
+On some computers Cursor is called **Grok Build**. It is the same app and uses the same settings.
+
 1. Run `npx relay-whatsapp-mcp` once, create your account and link WhatsApp (steps 1–2 of the [Quickstart](#quickstart-with-npx)).
 2. Add Relay to Cursor, whichever way is easiest:
    - **Dashboard:** Connections → **Add to Cursor**. Best choice: it writes full paths, so it works even when Cursor can't find `npx`.
@@ -306,6 +309,21 @@ If your bridge already runs on a server with its own domain, ChatGPT can connect
 Menu names in ChatGPT change from time to time; if they differ, look for "connectors" or "apps" in its settings.
 
 </details>
+
+### You approve every send
+
+This is on by default; there is nothing to set up. If you run automations that must send without you, turn it off in the dashboard under **Send approvals**. Only you can change it there: no AI tool can.
+
+Every tool that puts something in a chat waits for you: messages, files, voice notes, contacts, polls, events, forwards, scheduled messages, edits, reactions and business-message choices. Relay itself holds the send, so it can't go out any other way.
+
+- **In your AI app:** Relay asks the app to show you a card with the person or group's name, their number and the exact text or file (name, type and size). A message too long for the card (about 4,000 characters) waits on the dashboard instead. The app draws the card and its buttons (often Accept and Decline): accepting sends it at once, and only then does your AI hear that it went. This works in local apps (Claude Desktop, Claude Code, Cursor and others that show MCP elicitation cards) and in apps on MCP protocol 2026-07-28, directly or through the hosted relay.
+- **In ChatGPT:** Relay draws the card in the chat, with Send and Cancel. If you connected ChatGPT before Relay 2.3.0, press **Refresh** on Relay in ChatGPT's plugin settings once and start a new chat, so ChatGPT learns about the card.
+- **On the dashboard:** apps that can't show a card wait for you on the Send approvals page, which has Send and Cancel buttons. If you press Send while the AI is still waiting, it is told the message was sent. If you press it later, Relay sends it then and your AI sees it in `wait_updates` (type `send_approval`).
+- Each approval works once, sends exactly what you saw, and expires after 5 minutes. A different text, file or recipient needs a new approval.
+
+Relay can't tell a person from a program that holds the owner token: anything with that token (your dashboard, the local adapter, your hosted relay's agent) counts as you, as it does for every owner setting. The AI only reaches its tools, and none of them can approve a send. Sends you make yourself on the dashboard don't need approval, and messages scheduled before you updated to 2.3.0 still go out.
+
+If you use a standby device with a hosted relay, deploy the current `relay-worker`. While the main device is offline, a standby older than 2.3.0, or one where you turned send approval off, can then only read.
 
 ### Free-tier budget
 
@@ -383,6 +401,8 @@ On a second computer: clone, `npm install`, `npm run setup`, and choose **2) sta
 | `delete_contact` | 🔴 | Delete a saved contact (needs `confirm: true`; the chat stays) |
 | `block_contact` | 🔴 | Block or unblock a person |
 | `set_disappearing_messages` | 🟡 | Disappearing messages: off, 24 hours, 7 days or 90 days |
+| `set_chat_theme` | 🟡 | Chat theme for everyone in a chat: bubble color, background color, wallpaper picture, your own photo, pattern, a saved theme, or back to the default; without a theme it lists the choices. Experimental: WhatsApp is still rolling shared themes out |
+| `saved_themes` | 🟡 | Your own named themes, kept in Relay: list, save (from choices or from a chat) and delete; sends nothing. Each device keeps its own list |
 | `clear_chat` | 🔴 | Clear all messages in a chat for you (needs `confirm: true`) |
 | `create_group` | 🟡 | Create a group with a name and people |
 | `add_to_group` | 🟡 | Add people to a group you administer |
@@ -460,7 +480,7 @@ For a local setup check before starting Relay, run `npm run doctor -- --offline`
 
 | Symptom | Fix |
 | --- | --- |
-| `Node.js 22.13 or newer is required` | Install the current LTS from [nodejs.org](https://nodejs.org); check with `node --version`. |
+| `Relay needs Node.js 22.13 or newer`, `No such built-in module: node:sqlite` | Install the current LTS from [nodejs.org](https://nodejs.org); check with `node --version`. |
 | No QR code, or "session rejected" | In the dashboard choose **Retry pairing**. On your phone, remove stale entries under *Linked devices*. |
 | AI says "Start the WhatsApp bridge first" | The local MCP adapter talks to the running bridge: run `npm start` or `npm run service`. |
 | Claude connector: `401 Unauthorized` | The `x-api-key` header doesn't match `PROXY_KEY`. Run `npm run setup -- --print` and paste the key again. |
@@ -511,7 +531,7 @@ Before release, the full path (a Claude-style MCP client → Cloudflare doorway 
 | Check | Result |
 | --- | --- |
 | Wrong `x-api-key` | rejected (401) |
-| `initialize`, `tools/list` | 69 tools |
+| `initialize`, `tools/list` | 71 tools |
 | Tool call round trip (`status`, `list_chats`, `send_message`, `search_messages`) | ~0.4–0.8 s each |
 | Same `send_message` `requestId` sent twice | one message |
 | Primary frozen (like a closed laptop lid) | standby took over after **4.0 s** and **5.3 s** in two runs; a request already claimed by the frozen primary was handed over and answered in 5.8 s |

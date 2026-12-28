@@ -1,6 +1,7 @@
 // Text to speech for voice notes. Everything runs on this computer: no cloud voice service, no account.
 // Voices, best first: Piper (a natural neural voice, installed by "Enable Voice.command"), then the system voice
 // (macOS `say`, Windows speech), then espeak-ng. ffmpeg turns the audio into the OGG/Opus file WhatsApp plays as a voice note.
+import { SAFE_INPUT } from './media-formats.js';
 import { spawn } from 'node:child_process';
 import { existsSync,mkdirSync,writeFileSync,rmSync,statSync,readFileSync,readdirSync } from 'node:fs';
 import { resolve,basename } from 'node:path';
@@ -159,7 +160,7 @@ export class Speech {
     const cleanup=()=>{for(const f of [Buffer.isBuffer(input)?source:null,out])if(f)try{rmSync(f,{force:true});}catch{}};
     try{
       if(Buffer.isBuffer(input))writeFileSync(source,input,{mode:0o600});
-      await run(this.ffmpeg,['-v','error','-nostdin','-y','-i',source,'-vn','-ac','1','-ar','48000','-c:a','libopus','-b:a','32k','-application','voip',out]);
+      await run(this.ffmpeg,['-v','error','-nostdin','-y',...SAFE_INPUT,'-i',source,'-vn','-ac','1','-ar','48000','-c:a','libopus','-b:a','32k','-application','voip',out]);
       if(!existsSync(out)||statSync(out).size<100)throw new Error('That file has no audio ffmpeg could read');
       let seconds;try{seconds=Math.max(1,Math.round(parseFloat(await run(this.ffprobe,['-v','error','-show_entries','format=duration','-of','csv=p=0',out],{timeout:15000}))));}catch{}
       return {path:out,seconds:Number.isFinite(seconds)?seconds:undefined,waveform:await waveformOf(out),mimetype:'audio/ogg; codecs=opus',cleanup};

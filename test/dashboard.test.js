@@ -29,6 +29,38 @@ test('dashboard logs in, renders chats, sends and edits, saves drafts, schedules
   $('#token').value=config.token;$('#login-form').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
   await until(()=>!$('#workspace').hidden && d.querySelectorAll('.chat-item').length===3,'Login failed');
   click('.chat-item');await until(()=>d.querySelectorAll('.message').length===3,'Chat failed to render');
+  click('#chat-theme');await until(()=>$('#theme-dialog').open,'Theme picker did not open');
+  assert.equal(d.querySelectorAll('#theme-colors input').length,23);assert.equal($('#theme-colors input:checked').value,'Default');assert.match($('#theme-note').textContent,/Everyone in/);
+  assert.ok([...d.querySelectorAll('#theme-colors span')].every(x=>x.style.background!=='rgb(204, 204, 204)'),'every WhatsApp color has a swatch');
+  const change=(s,value)=>{const x=$(s);if(value===undefined)x.click();else{x.value=value;x.dispatchEvent(new w.Event('change',{bubbles:true}));}},sendTheme=()=>$('#theme-form').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true})),closed=()=>!$('#theme-dialog').open;
+  change('#theme-colors input[value="Royal blue"]');change('#theme-wallpaper','color:Charcoal');assert.equal($('#theme-preview').style.getPropertyValue('--chat-paper'),'#243640');
+  $('#theme-name').value='<i>Night</i>';click('#theme-save');await until(()=>$('#theme-saved').value==='<i>Night</i>'&&!$('#theme-save').disabled,'Theme was not saved');assert.equal($('#theme-saved i'),null);
+  sendTheme();await until(()=>$('#messages').classList.contains('dark-paper')&&closed(),'Theme was not applied');assert.equal($('#messages').style.getPropertyValue('--bubble'),'#3563dc');
+  click('#chat-theme');await until(()=>$('#theme-dialog').open,'Theme picker did not open again');assert.equal($('#theme-wallpaper').value,'color:Charcoal');assert.equal($('#theme-colors input:checked').value,'Royal blue');
+  change('#theme-wallpaper','picture:Joshua tree moon');assert.equal($('#theme-pattern-row').hidden,true);assert.equal($('#theme-picture-note').hidden,false);sendTheme();await until(closed,'Picture was not sent');
+  assert.equal(store.list('chats').find(c=>c.theme).theme.picture,'joshua_tree_moon');
+  click('#chat-theme');await until(()=>$('#theme-dialog').open);assert.equal($('#theme-wallpaper').value,'picture:Joshua tree moon');
+  change('#theme-wallpaper','custom');$('#theme-custom').value='#ff8800';sendTheme();await until(closed,'Own color was not sent');assert.equal(store.list('chats').find(c=>c.theme).theme.background.light,'#FF8800');
+  click('#chat-theme');await until(()=>$('#theme-dialog').open);assert.equal($('#theme-wallpaper').value,'custom');assert.equal($('#theme-custom').value,'#ff8800');
+  change('#theme-saved','<i>Night</i>');assert.equal($('#theme-wallpaper').value,'color:Charcoal');click('#theme-delete');await until(()=>$('#theme-saved').options.length===1,'Saved theme was not deleted');
+  await until(()=>!$('#theme-reset').disabled);$('#theme-dialog').close();
+  const themed=store.list('chats').find(c=>c.theme),put=theme=>store.put('chats',{id:themed.id,theme:{at:1,by:'contact',...theme}}),reopen=async()=>{click('#chat-theme');await until(()=>$('#theme-dialog').open,'Picker did not open');};
+  // Parts that weren't touched stay exactly as they were.
+  put({color:'Red',background:{light:'#112233',dark:'#445566'},pattern:true});await reopen();change('#theme-colors input[value="Lime"]');sendTheme();await until(closed);
+  assert.deepEqual((({color,background,pattern})=>({color,background,pattern}))(store.getChat(themed.id).theme),{color:'Lime',background:{light:'#112233',dark:'#445566'},pattern:true});
+  // Someone's own photo is not replaced unless the owner picks a wallpaper.
+  put({color:'Red',photo:true});await reopen();assert.equal($('#theme-wallpaper').value,'keep');sendTheme();await until(()=>/Choose a color/.test($('#theme-error').textContent),'Nothing chosen was sent');
+  await until(()=>!$('#theme-send').disabled);change('#theme-colors input[value="Lime"]');sendTheme();await until(closed);assert.equal(store.getChat(themed.id).theme.color,'Lime');assert.equal(store.getChat(themed.id).theme.photo,true,'The photo was dropped');
+  // A saved theme keeps its own dark-mode color when another part is changed, and a deleted one is no longer picked.
+  store.kv('chat-themes',[{name:'Two',theme:{color:'Pink',background:{light:'#112233',dark:'#445566'},pattern:true}}]);await reopen();change('#theme-saved','Two');change('#theme-colors input[value="Lemon"]');sendTheme();await until(closed);
+  assert.deepEqual(store.getChat(themed.id).theme.background,{light:'#112233',dark:'#445566'});assert.equal(store.getChat(themed.id).theme.color,'Lemon');
+  await reopen();$('#theme-name').value='Copy';click('#theme-save');await until(()=>$('#theme-saved').value==='Copy'&&!$('#theme-send').disabled,'Not saved');assert.equal(store.kv('chat-themes')[1].theme.background.dark,'#445566');
+  click('#theme-delete');await until(()=>store.kv('chat-themes').length===1&&!$('#theme-send').disabled,'Not deleted');sendTheme();await until(()=>/Choose a color/.test($('#theme-error').textContent),'A deleted theme was sent');
+  {const e=new w.KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true,isComposing:true});$('#theme-name').value='half';$('#theme-name').dispatchEvent(e);assert.equal(e.defaultPrevented,false);}
+  change('#theme-wallpaper','photo');assert.equal($('#theme-photo').hidden,false);await until(()=>!$('#theme-send').disabled);sendTheme();await until(()=>/Choose a photo/.test($('#theme-error').textContent),'No photo was asked for');
+  // Enter on a color doesn't send.
+  {const e=new w.KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true});$('#theme-colors input').dispatchEvent(e);assert.equal(e.defaultPrevented,true);}
+  await until(()=>!$('#theme-reset').disabled);click('#theme-reset');await until(()=>!$('#messages').classList.contains('themed')&&closed(),'Theme was not reset');
   click('#quick-replies');
   await until(()=>$('#quick-dialog').open,'Quick replies did not open');
   $('#quick-title').value='<b>Greeting</b>';
@@ -71,7 +103,7 @@ test('dashboard logs in, renders chats, sends and edits, saves drafts, schedules
   click('[data-cancel]');await until(()=>store.jobs()[0].status==='cancelled','Cancel failed');
   click('[data-view="inbox"]');w.prompt=()=>'Edited from the dashboard';click('#global-search');await until(()=>!$('#search-results').hidden&&$('#search-results').textContent.includes('Edited from the dashboard'),'Search failed');
   click('[data-view="connections"]');assert.match($('#claude-config').textContent,/[\\/]+bin[\\/]+relay-whatsapp-mcp\.mjs/);assert.ok($('#mcp-url').textContent.endsWith('/mcp'));
-  click('[data-view="tools"]');assert.equal(d.querySelectorAll('.tool-card').length,69);click('#run-tool');await until(()=>$('#tool-result').textContent.includes('connected'),'Tool runner failed');
+  click('[data-view="tools"]');assert.equal(d.querySelectorAll('.tool-card').length,71);click('#run-tool');await until(()=>$('#tool-result').textContent.includes('connected'),'Tool runner failed');
   assert.deepEqual(errors,[]);
   click('#logout');assert.equal($('#workspace').hidden,true);assert.equal(w.sessionStorage.getItem('relay-token'),null);
 });

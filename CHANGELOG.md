@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.3.0 — 2026-12-27
+
+### Added
+- **You approve every send, on by default.** Nothing your AI sends goes out until you accept it: on a card in your AI app, or with Send on the dashboard. The card shows the name, the number and the exact text or file. Relay sends exactly that, once, the moment you accept, and only then tells the AI. Covers messages, files, voice notes, contacts, polls, events, forwards, scheduled messages, edits, reactions and business-message choices. No AI tool can approve a send or change the setting. **If you run automations that send without you, they now wait for you:** turn this off in the dashboard under **Send approvals** to keep them as they were.
+- **A Send card inside ChatGPT**, with Send and Cancel buttons, directly or through the hosted relay. If ChatGPT is already connected, press **Refresh** on Relay in ChatGPT's plugin settings once and start a new chat.
+- **It also holds during failover.** With approval on, the hosted relay gives a standby that can't ask you only read requests, and tells the AI that nothing was sent. Redeploy `relay-worker` to get this.
+- **Chat themes, for everyone in the chat (69 → 71 tools).** `set_chat_theme` changes the bubble color, the background (WhatsApp's 36 colors, any other color, or plain), the wallpaper picture (WhatsApp's 62, and 4 that move), your own photo, and the pattern, one at a time or together, or puts the default back. What you don't change stays as it is, also a photo that someone else chose. Your own photo is sent without its hidden data, such as where it was taken. `saved_themes` keeps your own named themes. The dashboard has a **Theme** button in each chat, shows the chat in its colors, and picks up themes that other people set. Your AI needs your approval to change a chat's theme, as with every send. This is experimental: WhatsApp is still rolling shared themes out, so older apps may not show one. Relay can't set a theme that only you see: phones keep those to themselves.
+- **Node.js stays current by itself.** Relay is built and released with the newest long-term-support Node.js. Every day it checks for a new version, tests with it, and releases a new Relay version when everything passes. That includes whole new long-term-support versions; if one fails the tests, Relay stays on the version in use and an issue is opened.
+
+### Fixed
+- **A clear message on an old Node.js.** On Node.js 20 Relay stopped with `No such built-in module: node:sqlite`. It now says which version it needs, which one to install and how. `doctor` also tells you when a newer version is out.
+- Relay's builds no longer use GitHub steps made for Node.js 20, which GitHub has deprecated.
+- **Stickers, voice notes and media reading open only real media.** A text file posing as a picture or sound could make ffmpeg pull in another file from Relay's private media folder, if its random name was known. The approval card would not have shown that.
+- On Android, `phone-relay.sh stop` said it had stopped but left the bridge and the relay agent running. It now stops both, and checks.
+- An automatic update check that fails, for example because the computer went to sleep during the download, is tried again after 15 minutes instead of 6 hours.
+
 ## 2.2.2 — 2026-12-26
 
 ### Changed

@@ -1,3 +1,4 @@
+import { applyTheme, themeMessage } from './chat-themes.js';
 import { pollMetadata, observePoll } from './poll-results.js';
 import { EventEmitter } from 'node:events';
 import { resolve } from 'node:path';
@@ -271,6 +272,7 @@ export class WhatsApp extends EventEmitter {
     }
     if(body.protocolMessage) {
       const p=body.protocolMessage;
+      if(p.chatThemeSetting){this.noteTheme(chat,p.chatThemeSetting,!!m.key.fromMe,live);return;}
       if(p.type===0 && p.key?.id){const old=this.store.getMessage(chat,p.key.id);if(old)this.store.message({...old,deleted:true});this.store.event('message.delete',chat,{id:p.key.id});}
       return;
     }
@@ -391,12 +393,42 @@ export class WhatsApp extends EventEmitter {
   labelLinks() { return this.store.kv('label-links') || {}; }
   // The phone's app: "smba"/"smbi" is WhatsApp Business (Android/iPhone); labels exist only there.
   business() { const p=this.sock?.authState?.creds?.platform;return p?String(p).startsWith('smb'):undefined; }
+  noteTheme(chat,setting,fromMe,live) {
+    const theme=applyTheme(this.store.getChat(chat)?.theme,setting,fromMe);if(!theme)return;
+    this.store.put('chats',{id:chat,theme});if(live)this.store.event('chat.theme',chat,{theme});
+  }
+  // `photo` is a JPEG (a Buffer) when the theme has the owner's own photo.
+  async setChatTheme(chat,theme,photo) {
+    const sock=this.connected();
+    if(chat.endsWith('@g.us')){
+      // Phones silently ignore a theme from someone who may not edit the group's info.
+      const group=await sock.groupMetadata?.(chat),bare=v=>String(v||'').replace(/:\d+@/,'@'),mine=[sock.user.id,sock.user.lid].filter(Boolean).map(bare);
+      const me=group?.participants?.find(p=>[p.id,p.lid,p.phoneNumber].some(v=>v&&mine.includes(bare(v))));
+      if(group?.restrict&&me&&!me.admin)throw new Error('Only admins can change the theme of this group.');
+    }
+    const image=photo&&await this.uploadWallpaper(sock,photo);
+    // The newest change wins on every phone, also over one from a clock that runs a little ahead.
+    const at=Math.max(Date.now(),(this.store.getChat(chat)?.theme?.at || 0)+1);
+    // Android ignores a theme message without these two labels.
+    return this.sendProto(chat,themeMessage(theme,{at,image}),undefined,{additionalAttributes:{type:'media'},encMediaType:'chat_theme'});
+  }
+  // Encrypts the photo and uploads it where WhatsApp keeps chat wallpapers. Baileys learned this address after 7.3.1.
+  async uploadWallpaper(sock,photo) {
+    const kind='chat-wallpaper-image',{MEDIA_PATH_MAP:paths,MEDIA_HKDF_KEY_MAPPING:keys,encryptedStream}=this.lib;
+    paths[kind]??='/mms/chat-wallpaper-image';keys[kind]??='Chat Wallpaper';
+    const {mediaKey,encFilePath,fileEncSha256,fileSha256}=await encryptedStream(photo,kind,{});
+    try{
+      const {directPath}=await sock.waUploadToServer(encFilePath,{mediaType:kind,fileEncSha256B64:fileEncSha256.toString('base64')});
+      if(!directPath)throw new Error('WhatsApp did not accept the photo. The theme was not changed.');
+      return {directPath,mediaKey,fileEncSha256,fileSha256};
+    }finally{rmSync(encFilePath,{force:true});}
+  }
   // Send a message WhatsApp's own format describes but Baileys' sendMessage doesn't build (list and
   // interactive replies), quoting the message it answers.
-  async sendProto(chat,message,quoted) {
+  async sendProto(chat,message,quoted,options={}) {
     const sock=this.connected();
     const m=this.lib.generateWAMessageFromContent(chat,message,{userJid:sock.user.id,...(quoted?{quoted}:{})});
-    await sock.relayMessage(chat,m.message,{messageId:m.key.id});
+    await sock.relayMessage(chat,m.message,{messageId:m.key.id,...options});
     this.ingest(m,true);return {id:m.key.id,chat,key:m.key,status:'submitted'};
   }
   connected() { if(this.state!=='connected' || !this.sock)throw new Error('WhatsApp is not connected. Pair it in the dashboard first.');return this.sock; }
