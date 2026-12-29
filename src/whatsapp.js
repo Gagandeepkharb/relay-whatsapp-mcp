@@ -51,6 +51,9 @@ export function interactiveText(c) {
 // connected. Relay appears online for a few seconds once a day to prevent that (RELAY_PRESENCE_KEEPALIVE=false turns it off).
 const KEEPALIVE_MS = 24 * 3600 * 1000, KEEPALIVE_FIRST_MS = 60 * 1000, KEEPALIVE_ONLINE_MS = 3000;
 
+// Makes Baileys add decrypt-fail="hide" to a message, as phones do for a theme. Baileys has no option for it, but adds it to
+// a message with `keepInChatMessage`. An inherited one is seen by that check and never encoded, so the message stays the same.
+export const hideIfUnreadable=message=>Object.assign(Object.create({keepInChatMessage:{}}),message);
 export class WhatsApp extends EventEmitter {
   constructor(store,config,library) {
     super(); this.store=store;this.config=config;this.state='disconnected';this.qr=null;this.stopped=true;this.attempt=0;this.lib=library;this.credentialWrites=Promise.resolve();
@@ -409,8 +412,9 @@ export class WhatsApp extends EventEmitter {
     const image=photo&&await this.uploadWallpaper(sock,photo);
     // The newest change wins on every phone, also over one from a clock that runs a little ahead.
     const at=Math.max(Date.now(),(this.store.getChat(chat)?.theme?.at || 0)+1);
-    // Android ignores a theme message without these two labels.
-    return this.sendProto(chat,themeMessage(theme,{at,image}),undefined,{additionalAttributes:{type:'media'},encMediaType:'chat_theme'});
+    // Phones send a theme with these labels, and ignore one that comes without them. Wait for WhatsApp's
+    // answer too: without it, a refused theme would look like a change.
+    return this.sendProto(chat,themeMessage(theme,{at,image}),undefined,{additionalAttributes:{type:'media'},encMediaType:'chat_theme',awaitServerAck:true},hideIfUnreadable);
   }
   // Encrypts the photo and uploads it where WhatsApp keeps chat wallpapers. Baileys learned this address after 7.3.1.
   async uploadWallpaper(sock,photo) {
@@ -425,10 +429,10 @@ export class WhatsApp extends EventEmitter {
   }
   // Send a message WhatsApp's own format describes but Baileys' sendMessage doesn't build (list and
   // interactive replies), quoting the message it answers.
-  async sendProto(chat,message,quoted,options={}) {
+  async sendProto(chat,message,quoted,options={},prepare=m=>m) {
     const sock=this.connected();
     const m=this.lib.generateWAMessageFromContent(chat,message,{userJid:sock.user.id,...(quoted?{quoted}:{})});
-    await sock.relayMessage(chat,m.message,{messageId:m.key.id,...options});
+    await sock.relayMessage(chat,prepare(m.message),{messageId:m.key.id,...options});
     this.ingest(m,true);return {id:m.key.id,chat,key:m.key,status:'submitted'};
   }
   connected() { if(this.state!=='connected' || !this.sock)throw new Error('WhatsApp is not connected. Pair it in the dashboard first.');return this.sock; }
