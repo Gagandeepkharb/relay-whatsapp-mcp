@@ -60,6 +60,13 @@ test('dashboard logs in, renders chats, sends and edits, saves drafts, schedules
   change('#theme-wallpaper','photo');assert.equal($('#theme-photo').hidden,false);await until(()=>!$('#theme-send').disabled);sendTheme();await until(()=>/Choose a photo/.test($('#theme-error').textContent),'No photo was asked for');
   // Enter on a color doesn't send.
   {const e=new w.KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true});$('#theme-colors input').dispatchEvent(e);assert.equal(e.defaultPrevented,true);}
+  {const before=JSON.stringify(store.getChat(themed.id).theme),who=v=>change(`#theme-form input[value=${v}]`);
+  await until(()=>!$('#theme-send').disabled);who('me');assert.match($('#theme-note').textContent,/Only you see this/);assert.equal($('#theme-send').textContent,'Change just for me');assert.equal($('#theme-wallpaper option[value=photo]').disabled,true);assert.equal($('#theme-pattern-row').hidden,true);
+  change('#theme-colors input[value="Emerald"]');change('#theme-wallpaper','color:Charcoal');sendTheme();await until(closed,'My theme was not set');
+  assert.equal(store.getChat(themed.id).myTheme.color,'Emerald');assert.equal(JSON.stringify(store.getChat(themed.id).theme),before);await until(()=>$('#messages').style.getPropertyValue('--chat-paper')==='#243640','My theme is not shown');
+  await reopen();assert.equal($('#theme-form input[name=theme-who]:checked').value,'me');assert.equal($('#theme-colors input:checked').value,'Emerald');assert.equal($('#theme-reset').textContent,'Remove my theme');
+  click('#theme-reset');await until(closed,'My theme was not removed');assert.equal(store.getChat(themed.id).myTheme,null);assert.equal(JSON.stringify(store.getChat(themed.id).theme),before);
+  await reopen();assert.equal($('#theme-form input[name=theme-who]:checked').value,'everyone');assert.equal($('#theme-send').textContent,'Change for everyone');}
   await until(()=>!$('#theme-reset').disabled);click('#theme-reset');await until(()=>!$('#messages').classList.contains('themed')&&closed(),'Theme was not reset');
   click('#quick-replies');
   await until(()=>$('#quick-dialog').open,'Quick replies did not open');

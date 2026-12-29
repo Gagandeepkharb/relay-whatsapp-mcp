@@ -442,7 +442,7 @@ function themeOn(element,theme){
   for(const [key,value] of [['--bubble',known?.[0]],['--bubble-ink',known&&themeInk(known[0])],['--chat-paper',paper]])value?element.style.setProperty(key,value):element.style.removeProperty(key);
   element.classList.toggle('themed',Boolean(paper));element.classList.toggle('dark-paper',Boolean(back)&&themeInk(back)==='#fff');
 }
-function paintTheme(){themeOn($('#messages'),chats.find(c=>c.id===selected)?.theme);}
+function paintTheme(){const c=chats.find(c=>c.id===selected);themeOn($('#messages'),c?.myTheme||c?.theme);}
 let themeSession=0;
 // Drawn again as a JPEG: smaller, and without the place, camera and time that a photo file can carry. Everyone in the chat gets it.
 async function wallpaperPhoto(file){
@@ -464,7 +464,7 @@ async function openTheme(){
   const touched=new Set();let whole=null,photo=null; // what the owner changed here, the saved theme they started from, and their own photo
   const box=$('#theme-photo');box.value='';
   const wallpaper=$('#theme-wallpaper'),custom=$('#theme-custom'),pattern=$('#theme-pattern'),group=(title,options)=>{const g=document.createElement('optgroup');g.label=title;g.append(...options);return g;};
-  $('#theme-note').textContent='Everyone in “'+name(chat)+'” sees the new theme, and WhatsApp tells them it changed. Older versions of WhatsApp may not show it.';
+  const mine=()=>$('#theme-form input[name=theme-who]:checked').value==='me',base=()=>mine()&&choices.mine||choices.current;
   $('#theme-error').textContent='';$('#theme-name').value='';
   $('#theme-colors').replaceChildren(...choices.colors.map(text=>{
     const wrap=document.createElement('label'),input=document.createElement('input'),dot=document.createElement('span');
@@ -472,6 +472,7 @@ async function openTheme(){
     wrap.title=text;dot.style.background=THEME_COLORS[themeColor(text)]?.[0]||'#ccc';wrap.append(input,dot);return wrap;
   }));
   wallpaper.replaceChildren(new Option('Plain','plain'),new Option('My own color…','custom'),new Option('My own photo…','photo'),group('Colors',Object.keys(choices.backgrounds).map(n=>new Option(n,'color:'+n))),group('WhatsApp pictures',choices.pictures.map(n=>new Option(n,'picture:'+n))));
+  const forAll=[wallpaper.querySelector('option[value=photo]'),wallpaper.querySelector('optgroup:last-of-type')]; // WhatsApp shows these, Relay can't
   // What the controls say now, as tool arguments.
   const chosen=()=>{
     const [kind,value]=wallpaper.value.split(/:(.*)/s),args={color:$('#theme-colors input:checked')?.value||'Default'};
@@ -483,17 +484,18 @@ async function openTheme(){
     const a=chosen(),out=whole?{theme:whole}:{};
     if(touched.has('color'))out.color=a.color;
     if(touched.has('wallpaper')){if(a.picture)out.picture=a.picture;else if(a.background)out.background=a.background;else if(wallpaper.value==='photo'&&!photo)throw new Error('Choose a photo first.');}
-    if(a.pattern!==undefined&&(touched.has('pattern')||out.background))out.pattern=a.pattern;
+    if(!mine()&&a.pattern!==undefined&&(touched.has('pattern')||out.background))out.pattern=a.pattern;
     if(!Object.keys(out).length&&!(photo&&wallpaper.value==='photo'))throw new Error('Choose a color, a wallpaper or a saved theme first.');
     return out;
   };
   const preview=()=>{
     const a=chosen(),light=a.background?.startsWith('#')?a.background:choices.backgrounds[a.background];
     custom.hidden=wallpaper.value!=='custom';box.hidden=wallpaper.value!=='photo';
-    const mine=photo&&!box.hidden;$('#theme-preview').classList.toggle('photo',Boolean(mine));$('#theme-preview').style.backgroundImage=mine?`url(${photo.url})`:'';$('#theme-pattern-row').hidden=!a.background;$('#theme-picture-note').hidden=!a.picture;
+    const own=photo&&!box.hidden;$('#theme-preview').classList.toggle('photo',Boolean(own));$('#theme-preview').style.backgroundImage=own?`url(${photo.url})`:'';$('#theme-pattern-row').hidden=!a.background||mine();$('#theme-picture-note').hidden=!a.picture;
     themeOn($('#theme-preview'),{color:a.color,...(light?{background:{light}}:{})});
   };
   const show=theme=>{
+    if(mine()&&theme)theme=theme.reset?null:{color:theme.color,background:theme.background,pattern:true};
     const known=theme&&!theme.reset?theme:{},color=[...$('#theme-colors').querySelectorAll('input')].find(i=>themeKey(i.value)===themeKey(known.color||'Default'));
     for(const i of $('#theme-colors').querySelectorAll('input'))i.checked=i===color&&(known.color||!theme);
     wallpaper.querySelector('option[value=keep]')?.remove();const keep=theme&&!theme.reset&&!known.picture&&!known.background&&known.pattern===undefined;if(keep)wallpaper.prepend(new Option(known.photo?'The photo in this chat':'As it is now','keep'));
@@ -502,18 +504,18 @@ async function openTheme(){
     wallpaper.value=keep?'keep':picture?'picture:'+picture:named?'color:'+named:back?'custom':'plain';pattern.checked=known.pattern??true;preview();
   };
   // A saved theme starts from the chat's look (or the saved theme picked here), so nothing that isn't shown gets lost.
-  const toSave=()=>{if(wallpaper.value==='photo'||wallpaper.value==='keep')throw new Error('A photo can’t be saved in a theme. Choose a color or a picture as the wallpaper.');return {chat,...(touched.size||whole?changes():choices.current&&!choices.current.reset?{}:chosen())};};
+  const toSave=()=>{if(wallpaper.value==='photo'||wallpaper.value==='keep')throw new Error('A photo can’t be saved in a theme. Choose a color or a picture as the wallpaper.');if(mine())return chosen();return {chat,...(touched.size||whole?changes():choices.current&&!choices.current.reset?{}:chosen())};};
   let saved=choices.saved;
   const listSaved=()=>{$('#theme-saved').replaceChildren(new Option(saved.length?'Choose a saved theme…':'None saved yet',''),...saved.map(t=>new Option(t.name,t.name)));$('#theme-saved').disabled=!saved.length;$('#theme-delete').hidden=true;};
   const buttons=[...$('#theme-form').querySelectorAll('button:not(.dialog-close),input,select')],enable=on=>{buttons.forEach(b=>{b.disabled=!on;});if(on)$('#theme-saved').disabled=!saved.length;};
   // An answer that arrives after the owner moved on must not touch the dialog of another chat.
   const run=async work=>{enable(false);$('#theme-error').textContent='';try{await work();}catch(error){if(here())$('#theme-error').textContent=error.message;else toast(error.message);}finally{if(here())enable(true);}};
   const refreshSaved=async(pick='')=>{if(!here())return;const next=(await tool('set_chat_theme',{chat})).saved;if(!here())return;saved=next;listSaved();$('#theme-saved').value=pick;pickSaved();};
-  const pickSaved=()=>{const t=saved.find(x=>x.name===$('#theme-saved').value);$('#theme-delete').hidden=!t;if(t)show(t.theme);else show(choices.current);touched.clear();whole=t?.name||null;};
+  const pickSaved=()=>{const t=saved.find(x=>x.name===$('#theme-saved').value);$('#theme-delete').hidden=!t;if(t)show(t.theme);else show(base());touched.clear();whole=t?.name||null;};
   $('#theme-saved').onchange=pickSaved;
   $('#theme-save').onclick=()=>run(async()=>{const r=await tool('saved_themes',{action:'save',name:$('#theme-name').value,...toSave()});$('#theme-name').value='';await refreshSaved(r.name);toast(r.replaced?'Saved theme replaced':'Theme saved');});
   $('#theme-delete').onclick=()=>run(async()=>{const n=$('#theme-saved').value;if(!n||!confirm('Delete your saved theme “'+n+'”?'))return;await tool('saved_themes',{action:'delete',name:n});await refreshSaved();toast('Saved theme deleted');});
-  const send=pick=>run(async()=>{const args=pick();if(!args.reset&&photo&&wallpaper.value==='photo'){args.photo=(await uploadFile(chat,photo.file)).fileId;if(!here())throw new Error('Stopped: the theme was not changed.');}await tool('set_chat_theme',{chat,...args});if(here())$('#theme-dialog').close();toast(args.reset?'Theme reset for everyone':'Theme changed for everyone');await refreshChats();});
+  const send=pick=>run(async()=>{const args=pick();if(!args.reset&&photo&&wallpaper.value==='photo'){args.photo=(await uploadFile(chat,photo.file)).fileId;if(!here())throw new Error('Stopped: the theme was not changed.');}const own=mine();await tool('set_chat_theme',{chat,who:own?'me':'everyone',...args});if(here())$('#theme-dialog').close();toast(own?(args.reset?'Your own theme is removed':'Theme changed, just for you'):args.reset?'Theme reset for everyone':'Theme changed for everyone');await refreshChats();});
   const edit=part=>()=>{touched.add(part);preview();};
   $('#theme-colors').onchange=edit('color');wallpaper.onchange=custom.oninput=edit('wallpaper');pattern.onchange=edit('pattern');
   box.onchange=()=>run(async()=>{const file=box.files[0];photo=null;preview();if(!file)return;const made=await wallpaperPhoto(file);if(!here())return;photo=made;touched.add('wallpaper');preview();});
@@ -523,7 +525,14 @@ async function openTheme(){
   $('#theme-reset').onclick=()=>send(()=>({reset:true}));
   $('#theme-dialog').onclose=()=>{if(here())++themeSession;}; // closing while a photo is still uploading stops the change
   $('#theme-form .dialog-close').onclick=()=>$('#theme-dialog').close();
-  enable(true);listSaved();show(choices.current);$('#theme-dialog').showModal();
+  const audience=()=>{
+    const own=mine();for(const o of forAll)o.hidden=o.disabled=own;
+    $('#theme-note').textContent=own?'Only you see this, here in Relay. Nothing is sent, and WhatsApp on your phone looks the same.':'Everyone in “'+name(chat)+'” sees the new theme, and WhatsApp tells them it changed. Older versions of WhatsApp may not show it.';
+    $('#theme-send').textContent=own?'Change just for me':'Change for everyone';$('#theme-reset').textContent=own?'Remove my theme':'Back to default';
+    $('#theme-saved').value='';photo=null;box.value='';pickSaved();
+  };
+  for(const i of $('#theme-form').querySelectorAll('input[name=theme-who]')){i.checked=(i.value==='me')===Boolean(choices.mine);i.onchange=audience;}
+  enable(true);listSaved();audience();$('#theme-dialog').showModal();
 }
 const quickDialog = $('#quick-dialog');
 let quickSession = 0;

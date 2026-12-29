@@ -80,6 +80,7 @@ test('names written by another person\'s app are not passed on as text', () => {
 
 test('approval: the owner sees the theme and that everyone gets it; listing needs none; read-only and other chats refuse', async () => {
   assert.equal(needsApproval('set_chat_theme', { chat: alex }), false);
+  assert.equal(needsApproval('set_chat_theme', { who: 'me', color: 'Red' }), false); for (const who of ['everyone', 'ME', ['me'], undefined]) assert.equal(needsApproval('set_chat_theme', { who, color: 'Red' }), true);
   for (const a of [{ color: 'Red' }, { picture: 'Space' }, { reset: true }]) assert.equal(needsApproval('set_chat_theme', a), true);
   const store = new Store(':memory:'), config = { allowed: new Set(), readOnly: false }, bridge = new Bridge(store, new DemoWhatsApp(store, config), config);
   const text = cardText({ tool: 'set_chat_theme', to: recipient(store, alex), show: { text: describeTheme(chooseTheme({ color: 'red' })), note: 'Everyone in this chat sees the new theme' } });
@@ -196,4 +197,20 @@ test('groups: only an admin can change the theme when the group says so', async 
   const set = () => new Bridge(store, wa, config).call('set_chat_theme', { chat: group, color: 'red' });
   await assert.rejects(set(), /Only admins/); assert.equal(relayed.length, 0);
   me.admin = 'admin'; await set(); me.admin = null; meta.restrict = false; await set(); assert.equal(relayed.length, 2); store.close();
+});
+
+test('a theme just for me stays in Relay: nothing is sent, and the shared theme is untouched', async () => {
+  const store = new Store(':memory:'), config = { allowed: new Set(), readOnly: false }, bridge = new Bridge(store, new WhatsApp(store, config), config), set = a => bridge.call('set_chat_theme', { chat: alex, ...a }), row = () => store.list('chats').find(c => c.id === alex);
+  bridge.wa.setChatTheme = async () => { throw new Error('It was sent'); };
+  const shared = { color: 'Red', photo: true, at: 5, by: 'contact' }; store.put('chats', { id: alex, theme: shared });
+  const r = await set({ who: 'me', color: 'lime' }); assert.equal(r.status, 'changed_in_relay_only'); assert.match(r.theme, /Lime bubbles/);
+  assert.deepEqual(row().myTheme, { color: 'Lime' }); assert.deepEqual(row().theme, shared);
+  await set({ who: 'me', background: '#112233' }); assert.equal(row().myTheme.color, 'Lime'); assert.equal(row().myTheme.background.light, '#112233');
+  const seen = await set({}); assert.equal(seen.mine.color, 'Lime'); assert.equal(seen.current.color, 'Red');
+  assert.equal((await bridge.call('list_chats', {})).find(c => c.id === alex).myTheme.color, 'Lime');
+  for (const a of [{ picture: 'Space' }, { pattern: false }, { photo: '5f0c2a52-9f0a-4b57-9d5e-1d2f3a4b5c6d' }]) await assert.rejects(set({ who: 'me', ...a }), /only show in WhatsApp/);
+  store.kv('chat-themes', [{ name: 'Pic', theme: { color: 'Pink', picture: 'space' } }]); await assert.rejects(set({ who: 'me', theme: 'pic' }), /saved theme has a WhatsApp picture/);
+  await assert.rejects(set({ who: 'nobody', color: 'Red' }));
+  await assert.rejects(set({ color: 'Pink' }), /It was sent/);
+  await set({ who: 'me', reset: true }); assert.equal(row().myTheme, null); assert.deepEqual(row().theme, shared);
 });

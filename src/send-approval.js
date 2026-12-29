@@ -23,8 +23,8 @@ export const MRTR_PROTOCOL = '2026-07-28';
 // Every tool that puts something in a chat that other people see.
 export const SEND_TOOLS = new Set(['send_message', 'send_media', 'send_voice_note', 'send_contact', 'create_poll', 'send_event',
   'forward_message', 'schedule_message', 'edit_message', 'choose_option', 'react_message', 'set_chat_theme']);
-// choose_option without an option, and set_chat_theme without a theme, only list the choices; they send nothing.
-export const needsApproval = (name, args) => SEND_TOOLS.has(name) && !(name === 'choose_option' && (args?.option === undefined || args?.option === null)) && !(name === 'set_chat_theme' && !changesTheme(args));
+// choose_option without an option, and set_chat_theme without a theme, only list the choices, and a theme just for the owner stays in Relay: they send nothing.
+export const needsApproval = (name, args) => SEND_TOOLS.has(name) && !(name === 'choose_option' && (args?.option === undefined || args?.option === null)) && !(name === 'set_chat_theme' && (!changesTheme(args) || args.who === 'me'));
 
 // Names, file names and other one-line facts come from other people or the AI. Keep each on one line and drop
 // invisible direction marks, so none of them can fake another line of the card (for example a different number).
