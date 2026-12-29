@@ -152,9 +152,12 @@ export class SendApprovals {
     const shown = { ...input, chat };
     const show = await describe(bridge, name, shown);
     const to = recipient(bridge.store, name === 'forward_message' ? bridge.normalizeChat(input.to) : chat);
+    const digest = digestOf(profile.id, name, input, show.file?.sha256);
+    // A retry with the same requestId, while the owner has not answered yet, gets the card already waiting, not a second one.
+    if (input.requestId) { const waiting = this.pending().find(r => r.digest === digest); if (waiting) return new ApprovalNeeded(this, waiting); }
     const id = randomUUID(), created = this.now();
     const record = { id, key: randomBytes(24).toString('base64url'), name, args: { ...args }, profile: profile.id, chat,
-      digest: digestOf(profile.id, name, input, show.file?.sha256), created, expires: created + this.ttl, state: 'pending',
+      digest, created, expires: created + this.ttl, state: 'pending',
       card: { tool: name, title: TITLES[name], to, profile: (this.router.profiles.all?.().length || 1) > 1 ? profile.name : undefined, show } };
     this.sweep(); this.records.set(id, record);
     return new ApprovalNeeded(this, record);
