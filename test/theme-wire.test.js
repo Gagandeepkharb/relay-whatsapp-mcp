@@ -1,4 +1,4 @@
-// What really leaves the library for a chat theme: phones ignore one without all three labels.
+// What really leaves the library for a chat theme: the same three labels that a phone sends with one.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { WebSocketServer } from 'ws';
@@ -6,7 +6,7 @@ import makeWASocket, { initAuthCreds, proto } from '@whiskeysockets/baileys';
 import { themeMessage } from '../src/chat-themes.js';
 import { hideIfUnreadable } from '../src/whatsapp.js';
 
-test('a chat theme leaves with the labels that phones need, and unchanged content', { timeout: 20000 }, async t => {
+test('a chat theme leaves with the labels that phones send, and unchanged content', { timeout: 20000 }, async t => {
   const server = new WebSocketServer({ port: 0, host: '127.0.0.1' }); await new Promise(r => server.once('listening', r));
   const sent = [], plain = []; const quiet = () => {};
   const logger = { level: 'trace', child: () => logger, trace: o => { if (o?.xml) sent.push(o.xml); }, debug: quiet, info: quiet, warn: quiet, error: quiet };

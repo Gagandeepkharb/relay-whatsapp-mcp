@@ -412,8 +412,8 @@ export class WhatsApp extends EventEmitter {
     const image=photo&&await this.uploadWallpaper(sock,photo);
     // The newest change wins on every phone, also over one from a clock that runs a little ahead.
     const at=Math.max(Date.now(),(this.store.getChat(chat)?.theme?.at || 0)+1);
-    // Phones send a theme with these labels, and ignore one that comes without them. Wait for WhatsApp's
-    // answer too: without it, a refused theme would look like a change.
+    // The labels that phones send with a theme; they ignore one without the first two. A theme did reach a phone without
+    // decrypt-fail, which only hides one that can't be read. Wait for WhatsApp's answer, so a refused theme is an error.
     return this.sendProto(chat,themeMessage(theme,{at,image}),undefined,{additionalAttributes:{type:'media'},encMediaType:'chat_theme',awaitServerAck:true},hideIfUnreadable);
   }
   // Encrypts the photo and uploads it where WhatsApp keeps chat wallpapers. Baileys learned this address after 7.3.1.
