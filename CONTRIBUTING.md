@@ -78,3 +78,5 @@ By contributing, you agree that your contributions are licensed under the [MIT L
 ## Code of conduct
 
 Be kind and constructive, and assume good intent. Harassment or personal attacks aren't tolerated; maintainers may remove comments or contributors who don't follow this.
+
+See [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for the full Contributor Covenant Code of Conduct.
