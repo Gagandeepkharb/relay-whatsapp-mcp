@@ -527,7 +527,7 @@ async function openTheme(){
   $('#theme-form .dialog-close').onclick=()=>$('#theme-dialog').close();
   const audience=()=>{
     const own=mine();for(const o of forAll)o.hidden=o.disabled=own;
-    $('#theme-note').textContent=own?'Only you see this, here in Relay. Nothing is sent, and WhatsApp on your phone looks the same.':'Everyone in “'+name(chat)+'” sees the new theme, and WhatsApp tells them it changed. Older versions of WhatsApp may not show it.';
+    $('#theme-note').textContent=own?'Only you see this, here in Relay. Nothing is sent, and WhatsApp on your phone looks the same.':'Everyone in “'+name(chat)+'” sees the new theme, and WhatsApp tells them it changed. It shows on phones; WhatsApp on a computer or tablet may not show it.';
     $('#theme-send').textContent=own?'Change just for me':'Change for everyone';$('#theme-reset').textContent=own?'Remove my theme':'Back to default';
     $('#theme-saved').value='';photo=null;box.value='';pickSaved();
   };
