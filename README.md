@@ -401,7 +401,7 @@ On a second computer: clone, `npm install`, `npm run setup`, and choose **2) sta
 | `delete_contact` | 🔴 | Delete a saved contact (needs `confirm: true`; the chat stays) |
 | `block_contact` | 🔴 | Block or unblock a person |
 | `set_disappearing_messages` | 🟡 | Disappearing messages: off, 24 hours, 7 days or 90 days |
-| `set_chat_theme` | 🟡 | Chat theme for everyone in a chat: bubble color, background color, wallpaper picture, your own photo, pattern, a saved theme, or back to the default; without a theme it lists the choices. Experimental: WhatsApp is still rolling shared themes out |
+| `set_chat_theme` | 🟡 | Chat theme, for everyone in the chat or just for you (`who: me`: colors only, shown in Relay's dashboard, nothing is sent): bubble color, background color, wallpaper picture, your own photo, pattern, a saved theme, or back to the default; without a theme it lists the choices. Experimental: WhatsApp is still rolling shared themes out |
 | `saved_themes` | 🟡 | Your own named themes, kept in Relay: list, save (from choices or from a chat) and delete; sends nothing. Each device keeps its own list |
 | `clear_chat` | 🔴 | Clear all messages in a chat for you (needs `confirm: true`) |
 | `create_group` | 🟡 | Create a group with a name and people |

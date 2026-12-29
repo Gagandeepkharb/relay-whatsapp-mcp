@@ -124,6 +124,20 @@ test('an approval sends exactly what was shown, once, at the moment Send is pres
   assert.equal(r.sent.length, 1);
 });
 
+test('a retry with the same requestId gets the card already waiting; without one, each call asks again', async t => {
+  const r = await relay(t); await r.turnOn();
+  const call = args => r.post('/api/tools/send_message', { chat: alex, ...args });
+  const a = (await call({ text: 'Once', requestId: 'retry-1' })).body.approval, b = (await call({ text: 'Once', requestId: 'retry-1' })).body.approval;
+  assert.equal(b.id, a.id); assert.equal((await r.owner('/api/send-approval')).body.pending.length, 1);
+  assert.notEqual((await call({ text: 'Changed', requestId: 'retry-2' })).body.approval.id, a.id, 'other text is a new card');
+  assert.equal((await r.owner('/api/send-approvals/' + a.id + '/send', {})).body.status, 'sent');
+  const c = (await call({ text: 'Once', requestId: 'retry-1' })).body;
+  assert.notEqual(c.approval?.id, a.id, 'an answered card is never handed out again');
+  const d = (await call({ text: 'Twice' })).body.approval, e = (await call({ text: 'Twice' })).body.approval;
+  assert.notEqual(d.id, e.id);
+  assert.equal(r.sent.length, 1);
+});
+
 test('approvals expire after a few minutes', async t => {
   const r = await relay(t); await r.turnOn();
   assert.equal(APPROVAL_TTL_MS, 5 * 60 * 1000);

@@ -23,8 +23,8 @@ export const MRTR_PROTOCOL = '2026-07-28';
 // Every tool that puts something in a chat that other people see.
 export const SEND_TOOLS = new Set(['send_message', 'send_media', 'send_voice_note', 'send_contact', 'create_poll', 'send_event',
   'forward_message', 'schedule_message', 'edit_message', 'choose_option', 'react_message', 'set_chat_theme']);
-// choose_option without an option, and set_chat_theme without a theme, only list the choices; they send nothing.
-export const needsApproval = (name, args) => SEND_TOOLS.has(name) && !(name === 'choose_option' && (args?.option === undefined || args?.option === null)) && !(name === 'set_chat_theme' && !changesTheme(args));
+// choose_option without an option, and set_chat_theme without a theme, only list the choices, and a theme just for the owner stays in Relay: they send nothing.
+export const needsApproval = (name, args) => SEND_TOOLS.has(name) && !(name === 'choose_option' && (args?.option === undefined || args?.option === null)) && !(name === 'set_chat_theme' && (!changesTheme(args) || args.who === 'me'));
 
 // Names, file names and other one-line facts come from other people or the AI. Keep each on one line and drop
 // invisible direction marks, so none of them can fake another line of the card (for example a different number).
@@ -152,9 +152,12 @@ export class SendApprovals {
     const shown = { ...input, chat };
     const show = await describe(bridge, name, shown);
     const to = recipient(bridge.store, name === 'forward_message' ? bridge.normalizeChat(input.to) : chat);
+    const digest = digestOf(profile.id, name, input, show.file?.sha256);
+    // A retry with the same requestId, while the owner has not answered yet, gets the card already waiting, not a second one.
+    if (input.requestId) { const waiting = this.pending().find(r => r.digest === digest); if (waiting) return new ApprovalNeeded(this, waiting); }
     const id = randomUUID(), created = this.now();
     const record = { id, key: randomBytes(24).toString('base64url'), name, args: { ...args }, profile: profile.id, chat,
-      digest: digestOf(profile.id, name, input, show.file?.sha256), created, expires: created + this.ttl, state: 'pending',
+      digest, created, expires: created + this.ttl, state: 'pending',
       card: { tool: name, title: TITLES[name], to, profile: (this.router.profiles.all?.().length || 1) > 1 ? profile.name : undefined, show } };
     this.sweep(); this.records.set(id, record);
     return new ApprovalNeeded(this, record);

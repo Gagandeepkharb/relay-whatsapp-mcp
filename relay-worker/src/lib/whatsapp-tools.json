@@ -3333,7 +3333,7 @@
   },
   {
     "name": "set_chat_theme",
-    "description": "Change how a chat looks in WhatsApp for EVERYONE in it, like Chat theme > Everyone. The other people see the change and WhatsApp tells them. Give any of: color (chat bubbles), background (a color name, #RRGGBB or \"plain\"), picture (a WhatsApp wallpaper, still or moving), photo (the user's own photo: the fileId of a finished create_media_upload for this chat), pattern (WhatsApp's doodles on or off). Give only one of background, picture and photo. What you leave out stays as it is. theme starts from a saved theme by name; reset: true goes back to WhatsApp's default. With only chat, lists every choice, the saved themes and the current theme. WhatsApp is still rolling shared themes out, so older apps may not show one. It cannot set a theme that only the user sees: phones keep those to themselves.",
+    "description": "Change how a chat looks. who: everyone (the default) changes it in WhatsApp for EVERYONE in the chat: the other people see it and WhatsApp tells them. who: me changes it only for the user, in Relay's dashboard: nothing is sent and their phone does not change, so say that; it takes color, background, theme and reset only. If the user did not say who it is for, ask. Give any of: color (chat bubbles), background (a color name, #RRGGBB or \"plain\"), picture (a WhatsApp wallpaper, still or moving), photo (the user's own photo: the fileId of a finished create_media_upload for this chat), pattern (WhatsApp's doodles on or off). Give only one of background, picture and photo. What you leave out stays as it is. theme starts from a saved theme by name; reset: true goes back to WhatsApp's default. With only chat, lists every choice, the saved themes and the current theme. WhatsApp is still rolling shared themes out, so older apps may not show one. Relay cannot set a theme that only the user sees on their phone.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -3379,6 +3379,13 @@
           "type": "string",
           "format": "uuid",
           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "who": {
+          "type": "string",
+          "enum": [
+            "everyone",
+            "me"
+          ]
         }
       },
       "required": [

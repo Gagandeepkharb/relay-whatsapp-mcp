@@ -52,6 +52,15 @@ function pick(list, wanted, what) {
 }
 
 // Whether the call changes something; with only a chat it lists the choices.
+// A theme "just for me" stays in Relay, which draws only the bubble and background colors, so it has nothing else.
+export function chooseOwnTheme(a, { current, mine, saved = [] } = {}) {
+  if (a.reset) return null;
+  if (a.picture || a.photo || typeof a.pattern === 'boolean') throw new Error('A theme just for you can have a bubble color and a background color. Pictures, photos and the pattern only show in WhatsApp, for everyone.');
+  const from = a.theme && findSaved(saved, a.theme);
+  if (from?.theme.picture && !a.background) throw new Error('That saved theme has a WhatsApp picture, which Relay can\'t show just for you. Give a background color with it.');
+  const { color, background } = chooseTheme(a, { current: mine || current, saved });
+  return { ...(color && color !== 'other' ? { color } : {}), ...(background ? { background } : {}) };
+}
 export const changesTheme = a => Boolean(a?.reset || a?.color || a?.picture || a?.background || a?.photo || a?.theme || typeof a?.pattern === 'boolean');
 
 const HEX = /^#?([0-9a-f]{6})$/i;
