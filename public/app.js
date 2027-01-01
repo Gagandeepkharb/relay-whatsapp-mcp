@@ -231,7 +231,7 @@ function idleLock(){
 }
 function touch(){clearTimeout(idleTimer);idleTimer=setTimeout(idleLock,window.RELAY_IDLE_MS||IDLE_MS);}
 for(const type of ['pointerdown','keydown','wheel','touchstart'])document.addEventListener(type,touch,{passive:true});touch();
-const run=fn=>async e=>{e.preventDefault();$('#login-error').textContent='';const btn=e.target.querySelector('button');if(btn)btn.disabled=true;try{await fn(e);}catch(err){$('#login-error').textContent=err.message;}finally{if(btn)btn.disabled=false;}};
+const run=fn=>async e=>{e.preventDefault();$('#login-error').textContent='';const btn=e.target.querySelector('button:not([type="button"])');if(btn)btn.disabled=true;try{await fn(e);}catch(err){$('#login-error').textContent=err.message;}finally{if(btn)btn.disabled=false;}};
 $('#signin-form').addEventListener('submit',run(async()=>{await authPost('login',{email:$('#signin-email').value,password:$('#signin-password').value});$('#signin-password').value='';await openWorkspace();}));
 $('#unlock-form').addEventListener('submit',run(async()=>{
   const passcode=$('#unlock-passcode').value;
@@ -256,6 +256,19 @@ $('#resend-code').addEventListener('click',()=>authPost('resend',{email:pendingE
 $('#reset-request-form').addEventListener('submit',run(async()=>{const r=await authPost('reset/request',{email:$('#reset-email').value});$('#reset-request-form').hidden=true;$('#reset-confirm-form').hidden=false;$('#reset-demo-code').hidden=!r.demoCode;$('#reset-demo-code').textContent=r.demoCode?`Demo mode: your code is ${r.demoCode}`:'';}));
 $('#reset-confirm-form').addEventListener('submit',run(async()=>{await authPost('reset/confirm',{email:$('#reset-email').value,code:$('#reset-code').value.trim(),password:$('#reset-password').value});$('#reset-password').value='';await openWorkspace();}));
 for(const b of $$('[data-go]'))b.addEventListener('click',()=>{panel(b.dataset.go);if(b.dataset.go==='reset'){$('#reset-request-form').hidden=false;$('#reset-confirm-form').hidden=true;$('#reset-email').value=$('#signin-email').value;}});
+// Adds a Show/Hide toggle next to each user password box (leaving owner tokens hidden).
+function addPasswordToggle(input){
+  if(!input)return;
+  const wrap=document.createElement('span');wrap.className='password-field';
+  input.parentNode.insertBefore(wrap,input);wrap.append(input);
+  const button=document.createElement('button');button.type='button';button.className='quiet password-toggle';
+  const setShown=shown=>{input.type=shown?'text':'password';button.textContent=shown?'Hide':'Show';button.setAttribute('aria-pressed',String(shown));};
+  const hide=()=>{if(!button.hidden)setShown(false);};
+  setShown(false);wrap.append(button);
+  button.addEventListener('click',()=>setShown(input.type==='password'));
+  if(input.form){input.form.addEventListener('submit',hide);input.form.addEventListener('reset',hide);}
+}
+for(const id of ['#signin-password','#signup-password','#signup-confirm','#reset-password','#sync-password','#remove-account-password','#unlock-passcode'])addPasswordToggle($(id));
 fillCountries();paintRules();
 if(token)openWorkspace().catch(e=>{$('#login-error').textContent=e.message;lock();});
 else showAuth().catch(e=>{$('#auth-loading').hidden=true;$('#login-error').textContent='Could not reach your bridge: '+e.message;});
@@ -797,7 +810,7 @@ function renderIntegrations(){
   $('#claude-config').textContent=JSON.stringify(state.localConfig,null,2);
   $('#local-apps').hidden=!state.localApps;
   $('#account-box').hidden=!state.account?.email;$('#account-line').textContent=state.account?.email?`Signed in as ${state.account.email}.`+(state.account.first?'':' Claude sees this account’s WhatsApp as “'+Object.keys(state.localConfig?.mcpServers||{})[0]+'”.'):'';
-  $('#remove-account-form').hidden=!state.account||state.account.first||Boolean(token);{const noPw=state.account?.hasPassword===false,box=$('#remove-account-password');$('#remove-account-label').textContent=noPw?'Type this account’s email to confirm':'Password';box.type=noPw?'email':'password';box.autocomplete=noPw?'off':'current-password';}
+  $('#remove-account-form').hidden=!state.account||state.account.first||Boolean(token);{const noPw=state.account?.hasPassword===false,box=$('#remove-account-password'),toggle=box.parentElement?.querySelector('.password-toggle');$('#remove-account-label').textContent=noPw?'Type this account’s email to confirm':'Password';box.type=noPw?'email':'password';box.autocomplete=noPw?'off':'current-password';if(toggle){toggle.hidden=noPw;toggle.textContent='Show';toggle.setAttribute('aria-pressed','false');}}
 }
 async function addLocalApp(app){
   const r=await api('/api/local-apps/'+app,{}),out=$('#local-apps-result');out.hidden=false;

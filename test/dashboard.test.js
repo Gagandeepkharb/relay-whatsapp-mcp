@@ -130,3 +130,74 @@ test('feedback toast announces status and lets pointer clicks reach the composer
   assert.equal(toast.getAttribute('role'), 'status');
   assert.equal(dom.window.getComputedStyle(toast).pointerEvents, 'none');
 });
+
+test('password boxes toggle between hidden and visible and hide again on submit or reset', async t => {
+  const readAsset = name => readFileSync(new URL('../public/' + name, import.meta.url), 'utf8');
+  const dom = new JSDOM(readAsset('index.html'), { url: 'http://127.0.0.1/', runScripts: 'outside-only' });
+  const w = dom.window, d = w.document;
+  t.after(() => w.close());
+  w.fetch = async () => ({ ok: true, json: async () => ({ signedIn: false, hasAccount: false, providers: [] }) });
+  w.eval(readAsset('app.js'));
+
+  const passwordIds = [
+    '#signin-password',
+    '#signup-password',
+    '#signup-confirm',
+    '#reset-password',
+    '#sync-password',
+    '#remove-account-password',
+    '#unlock-passcode',
+  ];
+  for (const id of passwordIds) {
+    const input = d.querySelector(id);
+    const toggle = input.parentElement.querySelector('button.password-toggle');
+    assert.ok(toggle, id + ' should have a Show/Hide toggle button');
+    assert.equal(input.type, 'password');
+    assert.equal(toggle.type, 'button');
+    assert.equal(toggle.textContent, 'Show');
+    assert.equal(toggle.getAttribute('aria-pressed'), 'false');
+  }
+
+  for (const hiddenTokenId of ['#token', '#signup-setup-token']) {
+    const input = d.querySelector(hiddenTokenId);
+    assert.equal(input.type, 'password');
+    assert.equal(input.parentElement.querySelector('button.password-toggle'), null);
+  }
+
+  const signupPassword = d.querySelector('#signup-password');
+  const signupToggle = signupPassword.parentElement.querySelector('button.password-toggle');
+  let submitted = 0;
+  d.querySelector('#signup-form').addEventListener('submit', () => { submitted += 1; });
+
+  signupToggle.click();
+  assert.equal(signupPassword.type, 'text');
+  assert.equal(signupToggle.textContent, 'Hide');
+  assert.equal(signupToggle.getAttribute('aria-pressed'), 'true');
+  assert.equal(submitted, 0);
+
+  signupToggle.click();
+  assert.equal(signupPassword.type, 'password');
+  assert.equal(signupToggle.textContent, 'Show');
+  assert.equal(signupToggle.getAttribute('aria-pressed'), 'false');
+
+  // Resetting a form hides any revealed password box again.
+  signupToggle.click();
+  assert.equal(signupPassword.type, 'text');
+  d.querySelector('#signup-form').reset();
+  assert.equal(signupPassword.type, 'password');
+  assert.equal(signupToggle.textContent, 'Show');
+  assert.equal(signupToggle.getAttribute('aria-pressed'), 'false');
+
+  // Submitting a form hides any revealed password box again.
+  const signinPassword = d.querySelector('#signin-password');
+  const signinToggle = signinPassword.parentElement.querySelector('button.password-toggle');
+  signinToggle.click();
+  assert.equal(signinPassword.type, 'text');
+  d.querySelector('#signin-email').value = 'owner@example.com';
+  signinPassword.value = 'correct-horse-battery';
+  d.querySelector('#signin-form').dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true }));
+  await sleep(10);
+  assert.equal(signinPassword.type, 'password');
+  assert.equal(signinToggle.textContent, 'Show');
+  assert.equal(signinToggle.getAttribute('aria-pressed'), 'false');
+});
