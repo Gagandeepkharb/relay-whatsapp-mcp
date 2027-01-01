@@ -22,7 +22,10 @@ test('a chat theme leaves with the labels that phones send, and unchanged conten
   const message = proto.Message.fromObject(themeMessage({ color: 'Pink' }, { at: 1798528676807 })), labels = { additionalAttributes: { type: 'media' }, encMediaType: 'chat_theme' };
   for (const jid of [friend, me]) {
     sent.length = plain.length = 0;
-    await sock.relayMessage(jid, hideIfUnreadable(message), { messageId: 'T1', participant: { jid, count: 1 }, ...labels });
+    // The fake server never finishes the login handshake. Baileys 7.4.0+ then refuses the final write with
+    // 'Connection Closed' (428), after it has logged the stanza and encrypted the content that this test checks.
+    await sock.relayMessage(jid, hideIfUnreadable(message), { messageId: 'T1', participant: { jid, count: 1 }, ...labels })
+      .catch(e => { if (e?.output?.statusCode !== 428) throw e; });
     const xml = sent.find(x => x.includes('<message')) || '';
     assert.match(xml, /<message[^>]*type=['"]media['"]/); assert.match(xml, /<enc[^>]*mediatype=['"]chat_theme['"]/); assert.match(xml, /<enc[^>]*decrypt-fail=['"]hide['"]/);
     const bytes = plain[0], got = proto.Message.decode(bytes.subarray(0, bytes.length - bytes.at(-1))), inner = got.deviceSentMessage?.message || got;
