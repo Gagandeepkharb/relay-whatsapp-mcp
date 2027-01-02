@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 2.3.1 — 2027-01-02
+
+### Changed
+- **WhatsApp library updated:** Baileys 7.3.1 → 7.4.0. Released automatically after all tests passed.
 
 ### Added
 - **Show and Hide on the dashboard's password boxes**, so you can check what you typed. Owner token boxes stay hidden.
